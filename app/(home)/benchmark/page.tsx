@@ -14,7 +14,6 @@ import {
 } from "@/lib/benchmark";
 import { cn } from "@/lib/utils";
 import nodeSeyfert from "@/public/bench/288s/node/seyfert.json";
-import nodeDetritus from "@/public/bench/288s/node/detritus_client.json";
 import nodeEris from "@/public/bench/288s/node/eris.json";
 import nodeOceanic from "@/public/bench/288s/node/oceanic_js.json";
 import nodeDiscord from "@/public/bench/288s/node/discord_js.json";
@@ -22,12 +21,11 @@ import nodeDiscord from "@/public/bench/288s/node/discord_js.json";
 type RuntimeKey = "node" | "bun";
 type CacheProfileKey = "minimal" | "parity";
 type MetricKey = "pss" | "rss" | "heapUsed" | "cpu" | "lagP99";
-type LibraryKey = "seyfert" | "detritus_client" | "eris" | "oceanic_js" | "discord_js";
+type LibraryKey = "seyfert" | "eris" | "oceanic_js" | "discord_js";
 type RuntimeData = Record<LibraryKey, Bench288Dataset>;
 
 const INITIAL_NODE_MINIMAL: RuntimeData = {
   seyfert: nodeSeyfert as Bench288Dataset,
-  detritus_client: nodeDetritus as Bench288Dataset,
   eris: nodeEris as Bench288Dataset,
   oceanic_js: nodeOceanic as Bench288Dataset,
   discord_js: nodeDiscord as Bench288Dataset,
@@ -39,28 +37,24 @@ const DATASET_LOADERS: Record<
 > = {
   "node:minimal": {
     seyfert: async () => ({ default: nodeSeyfert }),
-    detritus_client: async () => ({ default: nodeDetritus }),
     eris: async () => ({ default: nodeEris }),
     oceanic_js: async () => ({ default: nodeOceanic }),
     discord_js: async () => ({ default: nodeDiscord }),
   },
   "node:parity": {
     seyfert: () => import("@/public/bench/288s/node/seyfert-parity.json"),
-    detritus_client: () => import("@/public/bench/288s/node/detritus_client-parity.json"),
     eris: () => import("@/public/bench/288s/node/eris-parity.json"),
     oceanic_js: () => import("@/public/bench/288s/node/oceanic_js-parity.json"),
     discord_js: () => import("@/public/bench/288s/node/discord_js-parity.json"),
   },
   "bun:minimal": {
     seyfert: () => import("@/public/bench/288s/bun/seyfert.json"),
-    detritus_client: () => import("@/public/bench/288s/bun/detritus_client.json"),
     eris: () => import("@/public/bench/288s/bun/eris.json"),
     oceanic_js: () => import("@/public/bench/288s/bun/oceanic_js.json"),
     discord_js: () => import("@/public/bench/288s/bun/discord_js.json"),
   },
   "bun:parity": {
     seyfert: () => import("@/public/bench/288s/bun/seyfert-parity.json"),
-    detritus_client: () => import("@/public/bench/288s/bun/detritus_client-parity.json"),
     eris: () => import("@/public/bench/288s/bun/eris-parity.json"),
     oceanic_js: () => import("@/public/bench/288s/bun/oceanic_js-parity.json"),
     discord_js: () => import("@/public/bench/288s/bun/discord_js-parity.json"),
@@ -70,7 +64,6 @@ const DATASET_LOADERS: Record<
 // Seyfert owns --brand-indigo; competitors take distinct non-brand hues.
 const LIBRARIES = {
   seyfert: { name: "Seyfert", version: "6.0.0", color: "indigo" },
-  detritus_client: { name: "Detritus", version: "0.16.3", color: "orange" },
   eris: { name: "Eris", version: "0.18.0", color: "pink" },
   oceanic_js: { name: "Oceanic", version: "1.15.0", color: "emerald" },
   discord_js: { name: "discord.js", version: "14.28.1", color: "sky" },
@@ -143,15 +136,15 @@ const BENCH_SOURCE = "https://github.com/tiramisulabs/benchmark";
 const COMPACT_RUN = [
   ["Workload", "288 shards (36 workers × 8) · 281,374 guilds · 349,040 events (8.56 GB)"],
   ["Replay", "Deterministic Go gateway · 18-wave boot (95s) + 10m steady · Node 22.23 & Bun 1.4.5"],
-  ["Versions", ["Seyfert 6.0.0", "Detritus 0.16.3", "Eris 0.18.0", "Oceanic 1.15.0", "discord.js 14.28.1"]],
+  ["Versions", ["Seyfert 6.0.0", "Eris 0.18.0", "Oceanic 1.15.0", "discord.js 14.28.1"]],
 ] as const;
 
 const METHODOLOGY_DETAILS = [
   ["Hardware", "Hetzner AX baremetal · AMD Ryzen 7 PRO 8700GE (8c/16t), 64 GB RAM, Ubuntu 24.04.5 LTS"],
   ["Isolation", "Go mock gateway pinned to cores 0–3; 36 client workers pinned to cores 4–15; 100% identical byte stream"],
   ["Intents & wire", "Intents 53608191 (all standard + GUILD_MEMBERS + MESSAGE_CONTENT) · compress: none (omits zlib/zstd inflate overhead)"],
-  ["Minimal profile", "Guilds only across Seyfert, Detritus, Eris (trims sub-caches on guildCreate), and Oceanic; discord.js cannot disable channels (~10.8M) or roles (~10.1M)"],
-  ["Same cache profile", "Guilds + channels + roles + permission overwrites enabled identically on all five libraries; Seyfert reads raw entries from MemoryAdapter"],
+  ["Minimal profile", "Guilds only across Seyfert, Eris (trims sub-caches on guildCreate), and Oceanic; discord.js cannot disable channels (~10.8M) or roles (~10.1M)"],
+  ["Same cache profile", "Guilds + channels + roles + permission overwrites enabled identically on all four libraries; Seyfert reads raw entries from MemoryAdapter"],
   ["Scope & units", "Base-2 memory units (1 GB = 1024 MB) · 14m replay (95s boot + 10m steady), 0 REST calls, 0 disconnects/resumes"],
 ] as const;
 
@@ -237,7 +230,7 @@ export default function Page() {
     };
   }, [runtime, cacheProfile]);
 
-  // Re-enable all 5 series when switching to Same cache so nothing stays hidden from a Minimal zoom.
+  // Re-enable all 4 series when switching to Same cache so nothing stays hidden from a Minimal zoom.
   const handleCacheProfileChange = (next: CacheProfileKey) => {
     setCacheProfile(next);
     if (next === "parity") {
@@ -251,8 +244,6 @@ export default function Page() {
       time: timeSec,
       timeLabel: formatElapsedSec(timeSec),
       seyfert: runtimeData.seyfert[metric][index] ?? runtimeData.seyfert[metric].at(-1) ?? 0,
-      detritus_client:
-        runtimeData.detritus_client[metric][index] ?? runtimeData.detritus_client[metric].at(-1) ?? 0,
       eris: runtimeData.eris[metric][index] ?? runtimeData.eris[metric].at(-1) ?? 0,
       oceanic_js: runtimeData.oceanic_js[metric][index] ?? runtimeData.oceanic_js[metric].at(-1) ?? 0,
       discord_js: runtimeData.discord_js[metric][index] ?? runtimeData.discord_js[metric].at(-1) ?? 0,
@@ -346,7 +337,7 @@ export default function Page() {
               Memory at <span className="text-[var(--brand-indigo)]">288-shard scale</span>
             </h1>
             <p className="max-w-[46ch] text-sm leading-relaxed text-[var(--text-dim)]">
-              Five Discord clients replaying the same 281,374-guild production capture across 36 workers.
+              Four Discord clients replaying the same 281,374-guild production capture across 36 workers.
             </p>
             <Link
               href={BENCH_SOURCE}
@@ -420,13 +411,13 @@ export default function Page() {
                   onClick={toggleZoomWithoutDiscord}
                   className="min-h-8 rounded-md border border-white/10 bg-[var(--space-void)]/60 px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] text-[var(--brand-indigo)] uppercase transition-colors hover:border-[var(--brand-indigo)]/50 hover:bg-[var(--brand-indigo)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-indigo)]"
                 >
-                  {isZoomedWithoutDiscord ? "Show all 5" : "Hide discord.js to zoom"}
+                  {isZoomedWithoutDiscord ? "Show all 4" : "Hide discord.js to zoom"}
                 </button>
               )}
             </div>
 
             <div
-              className="mt-2.5 grid grid-cols-2 divide-x divide-y divide-white/8 overflow-hidden rounded-lg border border-white/10 sm:grid-cols-5 sm:divide-y-0"
+              className="mt-2.5 grid grid-cols-2 divide-x divide-y divide-white/8 overflow-hidden rounded-lg border border-white/10 sm:grid-cols-4 sm:divide-y-0"
               aria-label="Libraries in the chart"
             >
               {medians.map(({ key, value, bootPeak, ratio }) => {
@@ -447,7 +438,7 @@ export default function Page() {
                     onFocus={() => active && setFocusKey(key)}
                     onBlur={() => setFocusKey(null)}
                     className={cn(
-                      "flex flex-col items-start gap-1 px-3 py-2.5 text-left transition-[opacity,background-color] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand-indigo)] first:col-span-2 sm:first:col-span-1",
+                      "flex flex-col items-start gap-1 px-3 py-2.5 text-left transition-[opacity,background-color] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand-indigo)]",
                       isSeyfert
                         ? "bg-[var(--brand-indigo)]/[0.08] hover:bg-[var(--brand-indigo)]/[0.12]"
                         : "bg-[var(--space-void)]/40 hover:bg-white/[0.04]",

@@ -4,7 +4,6 @@ import { GeistMono } from "geist/font/mono";
 import { ArmLabel } from "./arm-label";
 import { formatMemoryMb } from "@/lib/benchmark";
 import seyfert from "@/public/bench/288s/node/seyfert.json";
-import detritus from "@/public/bench/288s/node/detritus_client.json";
 import eris from "@/public/bench/288s/node/eris.json";
 import oceanic from "@/public/bench/288s/node/oceanic_js.json";
 import discord from "@/public/bench/288s/node/discord_js.json";
@@ -14,7 +13,6 @@ import discord from "@/public/bench/288s/node/discord_js.json";
 
 const BARS = [
     { name: "seyfert", mb: seyfert.steadyMedian.pss, accent: true },
-    { name: "detritus", mb: detritus.steadyMedian.pss, accent: false },
     { name: "eris", mb: eris.steadyMedian.pss, accent: false },
     { name: "oceanic", mb: oceanic.steadyMedian.pss, accent: false },
     { name: "discord.js", mb: discord.steadyMedian.pss, accent: false },
@@ -35,7 +33,7 @@ export function BenchTeaser() {
                     <span className="text-[var(--brand-indigo)]">burn less</span>
                 </h2>
                 <p className="max-w-[42ch] text-[15px] leading-relaxed text-[var(--text-dim)]">
-                    {formatMemoryMb(BARS[0].mb)} where discord.js needs {formatMemoryMb(BARS[4].mb)} —{" "}
+                    {formatMemoryMb(seyfert.steadyMedian.pss)} where discord.js needs {formatMemoryMb(discord.steadyMedian.pss)} —{" "}
                     <span className="text-[var(--text-bright)]">
                         {MULTIPLIER}× lighter
                     </span>{" "}
