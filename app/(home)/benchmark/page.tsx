@@ -341,11 +341,11 @@ export default function Page() {
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_72%_18%,rgba(129,140,248,0.09),transparent_34%)]" />
       <div className="pointer-events-none absolute inset-0 opacity-30 [background-image:radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:linear-gradient(to_bottom,black,transparent_72%)]" />
 
-      <div className="relative mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+      <div className="relative mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         <section className="grid items-end gap-6 lg:grid-cols-12 lg:gap-x-12">
-          <div className="flex flex-col gap-3 lg:col-span-5">
+          <div className="flex flex-col gap-2.5 lg:col-span-5">
             <h1 className="text-balance text-3xl font-semibold leading-[1.06] tracking-[-0.025em] sm:text-4xl">
-              Memory at <span className="text-[var(--brand-indigo)]">288-shard scale</span>
+              Memory at <span className="whitespace-nowrap text-[var(--brand-indigo)]">288-shard scale</span>
             </h1>
             <p className="max-w-[46ch] text-sm leading-relaxed text-[var(--text-dim)]">
               Four Discord clients replaying the same 281,374-guild production capture across 36 workers.
@@ -385,13 +385,13 @@ export default function Page() {
           </div>
         </section>
 
-        <section className="relative mt-7 overflow-hidden rounded-xl border border-white/10 bg-[var(--space-deep)]/80 backdrop-blur-sm sm:mt-8">
-          <div className="flex flex-col gap-5 border-b border-white/10 px-4 py-4 sm:px-6 xl:flex-row xl:items-end xl:justify-between">
+        <section className="relative mt-6 overflow-hidden rounded-xl border border-white/10 bg-[var(--space-deep)]/80 backdrop-blur-sm">
+          <div className="flex flex-col gap-3.5 border-b border-white/10 px-4 py-4 sm:px-6">
             <div className="min-w-0">
               <h2 className="text-lg font-semibold tracking-[-0.015em] sm:text-xl">
                 {activeMetric.label} over time
               </h2>
-              <p className="mt-1 text-xs text-[var(--text-dim)]">
+              <p className="mt-0.5 text-xs text-[var(--text-dim)]">
                 {activeMetric.description}
               </p>
               <p className="mt-0.5 font-mono text-[10px] text-[var(--text-dim)]">
@@ -399,7 +399,7 @@ export default function Page() {
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap items-end gap-3">
               <SegmentControl label="Runtime" value={runtime} options={RUNTIMES} onChange={setRuntime} />
               <SegmentControl
                 label="Cache"
