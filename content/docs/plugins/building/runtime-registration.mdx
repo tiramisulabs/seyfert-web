@@ -60,6 +60,8 @@ Conflicts are attributed errors:
 - duplicate static component or modal custom IDs fail
 - subcommands are not top-level plugin commands
 
+Pass `{ guilds: ['...'] }` as the final argument to `api.commands.add(...)` to scope plugin commands to specific guilds. Unscoped plugin commands participate in [`client.uploadCommands({ guildId })`](/docs/learn/getting-started/first-command#uploading-to-a-development-guild) just like disk commands; commands scoped with `{ guilds }` stay in their declared guilds.
+
 ## Events
 
 Plugins can listen to client, gateway, and custom events.
@@ -105,16 +107,19 @@ The same shape is used for components with `kind: "components"`.
 
 ## Middlewares
 
-`api.middlewares.add(...)` registers a named middleware. `{ global: true }` also contributes the middleware name to `globalMiddlewares`.
+`api.middlewares.add(...)` registers a named middleware. `{ global: true }` also contributes the middleware name to `globalMiddlewares`. From Seyfert 6.1.0, `{ stage }` sets when the middleware runs (`'beforePermissions'`, `'beforeOptions'`, or `'afterOptions'`, defaulting to `'afterOptions'`), overriding any stage declared with `createMiddleware` for this registration without mutating the original function.
 
 ```ts
 register(api) {
     // global: true also adds it to globalMiddlewares
-    api.middlewares.add('audit', auditMiddleware, { global: true });
+    api.middlewares.add('audit', auditMiddleware, {
+        global: true,
+        stage: 'beforePermissions',
+    });
 }
 ```
 
-Duplicate middleware names fail.
+See [middleware stages](/docs/learn/commands/middlewares#middleware-stages) for the full dispatch order. Duplicate middleware names fail.
 
 If a command references a middleware name that is not registered, Seyfert warns and continues with the registered middlewares that are available.
 

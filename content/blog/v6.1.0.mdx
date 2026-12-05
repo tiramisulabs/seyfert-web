@@ -1,0 +1,122 @@
+---
+title: "Seyfert v6.1.0: Flat MemoryAdapter, Middleware Stages, and Guild Command Uploads"
+description: "A rewritten MemoryAdapter that cuts 288-shard memory by gigabytes on Bun and Node.js, staged middleware execution, guild-scoped development command uploads, and reliability fixes across cache, events, and workers."
+date: 2026-12-05
+---
+
+**Seyfert v6.1.0** is out. The headline change is a full rewrite of `MemoryAdapter` and bulk cache writes after profiling 288-shard cache parity on Bun and Node.js. Alongside that, middlewares can now run before permission checks or option parsing, `uploadCommands()` can redirect unscoped commands into development guilds, and three bugs in role cache deletion, cache-error event dispatch, and worker hot-reload resharding are fixed.
+
+There are also a few internal export cleanups and tighter cache-filter types from a deduplication pass. Nothing normal bot code should hit, but check the compatibility notes at the bottom if you reach into `MemoryAdapter` internals, override cache `filter()` methods, or import internal plugin runtime helpers.
+
+---
+
+## Flat `MemoryAdapter` and 288-Shard Cache Memory
+
+While benchmarking 288-shard Same Cache parity against discord.js, Bun 1.4.5 was showing an 8+ GB gap between reported JS heap and actual physical RAM (PSS) on Seyfert. Profiling pinned it down to three things working together inside the default in-memory cache path:
+
+1. **Fragmented JSC `MarkedBlock`s from write churn**: JavaScriptCore uses non-compacting 16 KiB `MarkedBlock`s. During `GUILD_CREATE` bursts, `Guilds._write` built huge temporary `AdapterEntry` arrays and relationship tuples, `GuildRelatedResource.parse` ran an object-rest spread on every guild-related entity just to strip `permission_overwrites`, and `Overwrites.parse` allocated fresh closures via `.map()`. Short-lived allocations interleaved with long-lived cached objects left thousands of 16 KiB blocks pinned with mostly dead space.
+2. **Duplicate composite string keys**: `MemoryAdapter` previously maintained `keyToStorage` and keyed every entry by full dotted strings (`member.<guildId>.<userId>`, `role.<id>`, etc.), inflating `WTF::StringImpl` / `extraMemorySize` outside the JS heap.
+3. **Nested per-guild `Map`s**: Storing relationships and nested namespaces created roughly 844k small `Map` instances across 288 shards.
+
+In 6.1.0, `MemoryAdapter` drops the nested map layout and `keyToStorage` in favor of two flat structures:
+
+- **`buckets`**: one `Map<string, T>` per resource namespace (`guild`, `user`, `member`, `channel`, etc.), keyed without repeating the resource prefix.
+- **`relationships`**: per-resource, per-scope membership stored as a plain `string[]` for small scopes and promoted to a `Set<string>` once a scope passes 128 entries.
+
+On top of that, `Guilds._write`, `Cache.bulkSet`, and `Cache.bulkPatch` now take a direct fast-path (`writeEntry`) when talking to an unmodified `MemoryAdapter`, skipping intermediate `AdapterEntry` arrays and composite lookup strings altogether. `GuildRelatedResource.parse` no longer clones objects unconditionally, and `Channels.parse` only copies when `permission_overwrites` is actually present.
+
+On the official 14-minute 288-shard Same Cache parity benchmark (`281,374` guilds, `349,040` events, 36 workers), steady-state median PSS dropped from **25.37 GB to 15.47 GB on Bun 1.4.5** (-39.0%, heap `17.01 GB → 11.66 GB`, boot worst lag p99 `12.2 ms → 7.32 ms`) and from **17.18 GB to 14.57 GB on Node.js 22.23.5** (-15.2%, heap `15.86 GB → 13.22 GB`, boot worst lag p99 `107.2 ms → 44.9 ms`). Minimal cache on Bun also edged down from **1.92 GB to 1.84 GB**. Seyfert 6.1.0 now finishes lowest in memory and boot CPU across both runtimes in both cache profiles. Full charts and methodology are on the [benchmark page](/benchmark).
+
+The `Adapter` interface did not change. Custom adapters and `@slipher/redis-adapter` keep working as-is without any code changes.
+
+---
+
+## Middleware Stages
+
+Previously, every middleware ran after permissions and option parsing. If you wanted to reject a disabled command in a guild before running Discord permission lookups or parsing prefix arguments, you had to work around the pipeline.
+
+You can now declare a `stage` on `createMiddleware()`—or override it per registration in a plugin with `api.middlewares.add()`:
+
+- **`beforePermissions`**: runs before `botPermissions` and `defaultMemberPermissions` checks.
+- **`beforeOptions`**: runs after permission checks, before `onBeforeOptions` and option parsing.
+- **`afterOptions`** *(default)*: runs after options are parsed and after `onBeforeMiddlewares`, right before `run()`.
+
+```ts
+import { createMiddleware } from 'seyfert';
+
+export const guildConfig = createMiddleware<{ disabled: boolean }>(
+  ({ context, next, stop }) => {
+    const disabled = context.guildId === '1003825077969764412';
+    if (disabled) return stop('This command is disabled here.');
+    next({ disabled });
+  },
+  { stage: 'beforePermissions' },
+);
+```
+
+Within each stage, global middlewares run before command middlewares, and every stage finishes before the next starts. Context menus, entry points, components, and modals honor the same stage order (`beforePermissions` → `beforeOptions` → `afterOptions`), skipping only the phases they don't have; `onBeforeMiddlewares` stays directly before `afterOptions`.
+
+Prefix commands now parse their arguments during the options phase instead of before the context exists. That means `beforePermissions` and `beforeOptions` middlewares can stop a prefix command before argument parsing runs—and `context.resolver` holds only the command path until after `onBeforeOptions`.
+
+If a middleware stops the chain, `onMiddlewaresError(context, error, metadata)` and plugin `api.middlewares.wrap()` invocations both expose `stage` alongside `scope` and the middleware name. Plugins can also set or override a middleware's stage at registration time without mutating the original function:
+
+```ts
+register(api) {
+  api.middlewares.add('guildConfig', guildConfig, {
+    global: true,
+    stage: 'beforePermissions',
+  });
+}
+```
+
+See the [middleware stages section](/docs/learn/commands/middlewares#middleware-stages) for the complete dispatch order.
+
+---
+
+## Guild-Scoped Command Uploads
+
+Testing new slash commands in a development server used to mean slapping `guildId` onto every `@Declare` and remembering to take it back off before shipping. `client.uploadCommands()` now accepts `guildId` (a single guild ID or an array of guild IDs) to redirect all unscoped commands to those guilds instead of uploading globally:
+
+```ts
+import { Client } from 'seyfert';
+
+const client = new Client();
+
+await client.start();
+await client.uploadCommands({
+  cachePath: './commands.json',
+  guildId: process.env.DEV_GUILD_ID,
+});
+```
+
+A few details worth knowing before you use it:
+
+- **Global commands stay untouched**: redirecting does not write or clear the global scope. If the same commands are already registered globally, Discord will show both in that guild (Seyfert logs a warning when `cachePath` records those global entries).
+- **Explicit `guildId` commands stay put**: commands declared with their own `guildId` stay in their declared guilds and win if a redirected command collides on name and type.
+- **Interaction routing**: guild-command interactions now fall back to unscoped commands when no guild-declared command matches, so redirected commands dispatch normally.
+- **Cache cleanup**: `cachePath` records which scopes settled—even if an upload fails partway through—so running `uploadCommands({ cachePath })` without `guildId` later clears the redirected guild commands.
+- **Validation & Discord limits**: passing an empty array or empty ID throws `SeyfertError` (`BAD_OPTION`). Entry point commands are skipped during redirected uploads (Discord only accepts them globally), and Discord ignores `contexts` and `integrationTypes` on guild-scoped commands.
+
+Plugins listening to the custom `uploadCommands` event now see `reason: 'redirected'` (`scope: 'global'`, `status: 'skipped'`, `commands: 0`) when a global upload is redirected. Details are in the [first command guide](/docs/learn/getting-started/first-command#uploading-to-a-development-guild) and [runtime hooks](/docs/plugins/building/runtime-hooks#upload-commands-metadata).
+
+---
+
+## Reliability Fixes
+
+- **Role cache removal on delete**: `client.roles.delete()` now awaits `cache.roles.removeIfNI(...)`. With an async cache adapter like Redis, a failing cache removal previously escaped as an unhandled rejection after `roles.delete()` had already resolved.
+- **Event listeners survive cache adapter failures**: When the cache adapter throws during gateway packet processing (including user/member writes added in 6.0.0 for `MESSAGE_CREATE`, `TYPING_START`, `MESSAGE_REACTION_ADD`, and `INTERACTION_CREATE`), Seyfert now reports the error through the event error hook and keeps dispatching listeners instead of skipping them.
+- **Hot-reload worker routing across resharding**: After `WorkerManager.hotReload()` replaced a worker, a subsequent resharding pass previously reset that worker's generation back to `0` while keeping the live replacement. That caused the manager to route traffic to the retired worker and treat the replacement's heartbeats and cache requests as standby traffic. Generation state is now only cleared when a new worker is actually launched.
+
+---
+
+## Upgrading to 6.1.0
+
+```bash
+pnpm add seyfert@6.1.0
+```
+
+This release includes an internal deduplication pass (`#487`) alongside the `MemoryAdapter` rewrite (`#488`). Check these compatibility notes before upgrading if you maintain plugins, custom cache resources, or code that inspects `MemoryAdapter` internals:
+
+- **Internal plugin runtime helpers removed from the root export**: `resolveClientPlugins`, `bindClientPlugins`, `refreshClientPluginOptions`, `resolveClientPluginIntents`, `runPluginMiddlewareWrappers`, `runPluginAutocompleteWrappers`, `runPluginCommandObservers`, `applyPluginGatewayDispatchInterceptors`, `applyPluginGatewaySendPayloadWrappers`, `setupClientPlugins`, `teardownClientPlugins`, and `ResolvedClientPlugins` are now internal and no longer exported from `'seyfert'`. `refreshClientPluginGlobalMiddlewares` and the unused `RequestMethod` enum have been removed. `runPluginHooks` remains public.
+- **Typed cache resource `filter()`**: Each cache resource's `filter()` method now takes that resource's payload type instead of `any` (for example `APIRole`, `MessageData`, or `GatewayGuildBanModifyDispatchData | APIBan`). If you override `filter()` in a custom resource or on a built-in resource with an unrelated parameter type, TypeScript will now flag it.
+- **`MemoryAdapter` internals**: `MemoryAdapter.storage` and `MemoryAdapter.keyToStorage` have been replaced by `MemoryAdapter.buckets` and `MemoryAdapter.relationships`. The `Adapter` interface itself and `@slipher/redis-adapter` are unchanged.

@@ -55,7 +55,7 @@ client.setServices({ cache: { disabledCache: { onPacket: true } } })
 
 ### Filtering
 
-You can filter which data gets stored in a resource. For example, if your application doesn't need to cache DM channels, you can filter them out:
+You can filter which data gets stored in a resource. From Seyfert 6.1.0, each resource's `filter` receives that resource's payload type instead of `any` (for example `APIChannel`, `APIRole`, `MessageData`, or `GatewayGuildBanModifyDispatchData | APIBan`). For example, if your application doesn't need to cache DM channels, you can filter them out:
 
 ```ts twoslash title="index.ts" copy showLineNumbers
 import { Client } from "seyfert";
@@ -77,6 +77,8 @@ client.cache.channels!.filter = (
 ### What gateway events write
 
 Gateway payloads fill the resources as they arrive. From Seyfert 6.0.0, the `users` and `members` resources also receive the users and members carried by interactions, messages and their mentions, reactions, typing and voice state updates, so a member who only ever ran a command can be read from the cache afterwards.
+
+From Seyfert 6.1.0, if the cache adapter throws while processing a gateway packet, Seyfert reports the failure through the event error hook and continues dispatching event listeners instead of skipping them.
 
 ## Cache queries
 
@@ -170,6 +172,8 @@ Seyfert allows you to provide your own adapter for the cache, which you can thin
 <Callout title="Difference between MemoryAdapter and LimitedMemoryAdapter">
 The `MemoryAdapter` stores all data in memory, while the `LimitedMemoryAdapter` limits the amount of data stored in memory by providing expiration times and limits of entries.
 </Callout>
+
+From Seyfert 6.1.0, `MemoryAdapter` stores entries in flat per-resource `buckets` (`Map<string, Map<string, T>>`) and tracks scoped membership in `relationships` (`Map<string, Map<string, string[] | Set<string>>>`, promoting arrays to `Set`s once a scope grows past 128 entries), replacing its old `storage` and `keyToStorage` fields. The `Adapter` interface itself is unchanged.
 
 ## LimitedCollection
 
