@@ -148,6 +148,17 @@ const METHODOLOGY_DETAILS = [
   ["Scope & units", "Base-2 memory units (1 GB = 1024 MB) · 14m replay (95s boot + 10m steady), 0 REST calls, 0 disconnects/resumes"],
 ] as const;
 
+const EXCLUDED_LIBRARIES = [
+  [
+    "Discordeno",
+    "Ships without a built-in cache by default (requires an external cache plugin or custom proxy), so there is no comparable out-of-the-box gateway cache footprint to measure.",
+  ],
+  [
+    "Detritus 0.16.3",
+    "Unmaintained since 2021 — its structure whitelists drop post-2021 Discord fields and fall back to a 4-field ChannelBase (discarding permission overwrites and metadata) on forum and media channels.",
+  ],
+] as const;
+
 function SegmentControl<T extends string>({
   label,
   value,
@@ -577,7 +588,7 @@ export default function Page() {
 
             <details className="group mt-5 border-t border-white/8 pt-4">
               <summary className="flex cursor-pointer list-none items-center gap-1.5 font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase transition-colors hover:text-[var(--text-bright)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)] [&::-webkit-details-marker]:hidden">
-                <span>Methodology &amp; caveats</span>
+                <span>Methodology, caveats &amp; excluded libraries</span>
                 <span aria-hidden className="inline-block transition-transform group-open:rotate-180">
                   ▾
                 </span>
@@ -592,6 +603,23 @@ export default function Page() {
                       {term}
                     </dt>
                     <dd className="text-xs leading-relaxed text-[var(--text-dim)]">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase">
+                Not benchmarked
+              </p>
+              <dl className="mt-2 border-t border-white/8">
+                {EXCLUDED_LIBRARIES.map(([name, reason]) => (
+                  <div
+                    key={name}
+                    className="grid grid-cols-[6.5rem_1fr] items-baseline gap-3 border-b border-white/8 py-2.5 sm:grid-cols-[9rem_1fr]"
+                  >
+                    <dt className="font-mono text-[10px] tracking-[0.14em] text-[var(--text-bright)] uppercase">
+                      {name}
+                    </dt>
+                    <dd className="text-xs leading-relaxed text-[var(--text-dim)]">{reason}</dd>
                   </div>
                 ))}
               </dl>
