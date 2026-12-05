@@ -2,62 +2,52 @@
 
 import { useState } from "react";
 import { Bar, Chart, Count, Roll, Stage, chartPoints, type Act, type Layout } from "@/components/stageshow/kit";
+import { formatElapsedSec, formatMemoryMb } from "@/lib/benchmark";
 import "@/components/stageshow/seyfert.css";
 import "./scrub.css";
 
-// The /benchmark memory panel, scrubbed. Two RSS lines from the same twelve
-// hour run (Node.js, 30-minute averages): Seyfert low in amber, discord.js
-// high in gray. The pointer comes onto the plot, a hairline picks up the half
-// hour under it, and both headline figures roll to that point while a small
-// dimension on the hairline reads the gap between them. It runs to the last
-// sample and rests there: twelve hours in, the gap hasn't closed.
-//
-// The headline is the readout (no tooltip box), the readout is always a real
-// sample (the nearest one) while the hairline sits at the pointer, and over
-// the plot the pointer is a crosshair. Every figure on screen is one of the
-// samples or a difference of two of them.
+// The /benchmark memory panel, scrubbed. Two PSS lines from the same 288-shard
+// run (Node.js 22, 36 workers × 8, 10s averaged buckets): Seyfert low in amber,
+// discord.js high in gray.
 
 export type BenchSeries = {
+    timeSec: number[];
     seyfert: number[];
     discord: number[];
-    /** medianMb of each series, the figure the landing and /benchmark quote */
+    /** steady-state median PSS in MB, matching /benchmark and the landing */
     median: { seyfert: number; discord: number };
 };
 
 type S = { i: number | null; x: number | null };
 
-/** the plot's top, in MB: a round step over discord.js's highest sample */
-const MAX = 250;
-const GRID = [200, 100, 0];
+/** the plot's top, in MB: 26 GB over discord.js's 23.6 GB peak */
+const MAX = 26 * 1024;
+const GRID = [20 * 1024, 10 * 1024, 0];
 const PLOT = { wide: { width: 540, height: 216 }, compact: { width: 254, height: 150 } };
-/** the pointer comes onto the line at 1h 30m and runs to the last sample */
-const START = 3;
+/** the pointer lands right after the 95s boot completes (idx 9 = 1m 38s) */
+const START = 9;
 
-const clock = (i: number) => {
-    const minutes = i * 30;
-    return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-};
-const mb = (n: number) => `${n} MB`;
-/** placed by a transform, so the scrubbed parts glide on subpixels instead of snapping */
+const formatMem = (n: number) => formatMemoryMb(n);
 const at = (x: number, y: number) => ({ transform: `translate(${x}px, ${y}px)` });
 
 function makeScript(data: BenchSeries) {
     const last = data.seyfert.length - 1;
+    const startIdx = Math.min(START, last);
     return async function script(a: Act<S>) {
-        // the lines draw in first
         await a.wait(1500);
         const box = a.rect("plot");
         const plot = PLOT[a.layout];
         const pts = chartPoints({ data: data.seyfert, width: box.width, height: plot.height, dot: false, max: MAX });
-        // in the quiet band under Seyfert's line, clear of the gap's label
-        const at = (i: number) => ({ x: box.x + pts[i].x, y: box.y + pts[i].y + 24 });
+        const ptAt = (i: number) => ({
+            x: box.x + pts[i].x,
+            y: box.y + Math.max(8, Math.min(box.height - 8, pts[i].y - 14)),
+        });
         a.mark("hover");
-        await a.move(at(START), { duration: 800 });
-        a.put({ i: START, x: pts[START].x });
+        await a.move(ptAt(startIdx), { duration: 800 });
+        a.put({ i: startIdx, x: pts[startIdx].x });
         await a.wait(900);
         a.mark("scrub");
-        // one eased stroke along the run; the readout is the sample nearest the hairline
-        await a.move(at(last), {
+        await a.move(ptAt(last), {
             duration: 2800,
             path: (e, from, to) => ({ x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e }),
             onMove: (pt) => {
@@ -73,7 +63,6 @@ function makeScript(data: BenchSeries) {
     };
 }
 
-// The y of a drawn line at x: a short search along the path's length
 function yOn(path: SVGPathElement | null | undefined, x: number) {
     if (!path) return null;
     let lo = 0;
@@ -91,13 +80,12 @@ function Header({ layout }: { layout: Layout }) {
         <div className="bs-head">
             <div className="bs-head__copy">
                 <div className="bs-title">Memory usage</div>
-                <div className="bs-sub">{layout === "wide" ? "RSS · total memory held by the process" : "RSS in MB · Node.js"}</div>
+                <div className="bs-sub">{layout === "wide" ? "PSS · 288 shards (36 workers × 8)" : "PSS · 288 shards · Node.js"}</div>
             </div>
             {layout === "wide" && (
                 <div className="bs-seg" aria-hidden>
-                    <span data-on>Node.js</span>
-                    <span>Deno</span>
-                    <span>Bun</span>
+                    <span data-on>Node.js 22</span>
+                    <span>Bun 1.4</span>
                 </div>
             )}
         </div>
@@ -112,7 +100,7 @@ function Figure({ lib, name, value }: { lib: "seyfert" | "discord"; name: string
                 {name}
             </span>
             <span className="bs-fig__value">
-                <Count value={value} format={mb} duration={280} stagger={24} />
+                <Count value={value} format={formatMem} duration={280} stagger={24} />
             </span>
         </div>
     );
@@ -121,7 +109,10 @@ function Figure({ lib, name, value }: { lib: "seyfert" | "discord"; name: string
 export default function BenchScrub({ data }: { data: BenchSeries }) {
     const [plotEl, setPlotEl] = useState<HTMLDivElement | null>(null);
     const last = data.seyfert.length - 1;
+    const startIdx = Math.min(START, last);
     const script = makeScript(data);
+    const clock = (idx: number) => formatElapsedSec(data.timeSec[idx] ?? 0);
+
     return (
         <Stage<S>
             width={960}
@@ -139,61 +130,58 @@ export default function BenchScrub({ data }: { data: BenchSeries }) {
                 const plot = PLOT[layout];
                 const sey = chartPoints({ data: data.seyfert, width: plot.width, height: plot.height, dot: false, max: MAX });
                 const djs = chartPoints({ data: data.discord, width: plot.width, height: plot.height, dot: false, max: MAX });
-                // the hairline at the pointer (or on the sample, for the still); a dot on each curve under it
                 const on = s.i !== null;
-                // before the pointer arrives they wait, hidden, where it will land
-                const i = s.i ?? START;
+                const i = s.i ?? startIdx;
                 const hx = s.x ?? sey[i].x;
                 const lines = plotEl?.querySelectorAll<SVGPathElement>(".ss-chart__line");
                 const ys = yOn(lines?.[0], hx) ?? sey[i].y;
                 const yd = yOn(lines?.[1], hx) ?? djs[i].y;
-                const gap = data.discord[i] - data.seyfert[i];
+                const gap = Math.max(0, data.discord[i] - data.seyfert[i]);
                 const ticks = [0, Math.round(last / 2), last];
                 return (
                     <div className="bs-panel">
                         <Header layout={layout} />
                         <div className="bs-body">
-                        <div className="bs-read">
-                            <div className="bs-when">
-                                <Roll variant="fade">{on ? `At ${clock(i)}` : "Median over 12 hours"}</Roll>
+                            <div className="bs-read">
+                                <div className="bs-when">
+                                    <Roll variant="fade">{on ? `At ${clock(i)}` : "Steady median · 288 shards"}</Roll>
+                                </div>
+                                <div className="bs-figs">
+                                    {layout === "wide" && <Figure lib="discord" name="discord.js" value={on ? data.discord[i] : data.median.discord} />}
+                                    <Figure lib="seyfert" name="Seyfert" value={on ? data.seyfert[i] : data.median.seyfert} />
+                                    {layout === "compact" && <Figure lib="discord" name="discord.js" value={on ? data.discord[i] : data.median.discord} />}
+                                </div>
                             </div>
-                            {/* wide, the figures stack in the order their lines run */}
-                            <div className="bs-figs">
-                                {layout === "wide" && <Figure lib="discord" name="discord.js" value={on ? data.discord[i] : data.median.discord} />}
-                                <Figure lib="seyfert" name="Seyfert" value={on ? data.seyfert[i] : data.median.seyfert} />
-                                {layout === "compact" && <Figure lib="discord" name="discord.js" value={on ? data.discord[i] : data.median.discord} />}
-                            </div>
-                        </div>
-                        <div className="bs-chart">
-                            <div className="bs-grid" style={{ height: plot.height }}>
-                                {GRID.map((v) => (
-                                    <span key={v} className="bs-grid__label" style={{ top: (1 - v / MAX) * (plot.height - 2) + 1 }}>
-                                        {v === 0 || layout === "compact" ? String(v) : `${v} MB`}
+                            <div className="bs-chart" aria-hidden="true">
+                                <div className="bs-grid" style={{ height: plot.height }}>
+                                    {GRID.map((v) => (
+                                        <span key={v} className="bs-grid__label" style={{ top: (1 - v / MAX) * (plot.height - 2) + 1 }}>
+                                            {v === 0 ? "0" : `${v / 1024} GB`}
+                                        </span>
+                                    ))}
+                                </div>
+                                <div ref={setPlotEl} className="bs-plot" data-target="plot" data-cursor="crosshair" style={{ width: plot.width, height: plot.height }}>
+                                    {GRID.map((v) => (
+                                        <span key={v} className="bs-rule" style={{ top: Math.round((1 - v / MAX) * (plot.height - 2) + 1) }} />
+                                    ))}
+                                    <Chart data={data.seyfert} width={plot.width} height={plot.height} dot={false} max={MAX} className="bs-line bs-line--seyfert" />
+                                    <Chart data={data.discord} width={plot.width} height={plot.height} dot={false} max={MAX} area={false} className="bs-line bs-line--discord" />
+                                    <span className="bs-hair" data-on={on || undefined} style={at(hx, 0)} />
+                                    <span className="bs-span" data-on={on || undefined} style={{ ...at(hx, yd), height: Math.max(0, ys - yd) }} />
+                                    <span className="bs-tag" data-on={on || undefined} data-flip={hx < 105 || undefined} style={at(hx, (ys + yd) / 2)}>
+                                        <Count value={gap} format={(n) => `−${formatMem(n)}`} duration={280} stagger={24} />
                                     </span>
-                                ))}
+                                    <span className="bs-dot bs-dot--discord" data-on={on || undefined} style={at(hx, yd)} />
+                                    <span className="bs-dot bs-dot--seyfert" data-on={on || undefined} style={at(hx, ys)} />
+                                </div>
+                                <div className="bs-axis" style={{ width: plot.width }}>
+                                    {ticks.map((t) => (
+                                        <span key={t} style={{ left: sey[t].x }}>
+                                            {clock(t)}
+                                        </span>
+                                    ))}
+                                </div>
                             </div>
-                            <div ref={setPlotEl} className="bs-plot" data-target="plot" data-cursor="crosshair" style={{ width: plot.width, height: plot.height }}>
-                                {GRID.map((v) => (
-                                    <span key={v} className="bs-rule" style={{ top: Math.round((1 - v / MAX) * (plot.height - 2) + 1) }} />
-                                ))}
-                                <Chart data={data.seyfert} width={plot.width} height={plot.height} dot={false} max={MAX} className="bs-line bs-line--seyfert" />
-                                <Chart data={data.discord} width={plot.width} height={plot.height} dot={false} max={MAX} area={false} className="bs-line bs-line--discord" />
-                                <span className="bs-hair" data-on={on || undefined} style={at(hx, 0)} />
-                                <span className="bs-span" data-on={on || undefined} style={{ ...at(hx, yd), height: ys - yd }} />
-                                <span className="bs-tag" data-on={on || undefined} style={at(hx, (ys + yd) / 2)}>
-                                    <Count value={gap} format={(n) => `−${n} MB`} duration={280} stagger={24} />
-                                </span>
-                                <span className="bs-dot bs-dot--discord" data-on={on || undefined} style={at(hx, yd)} />
-                                <span className="bs-dot bs-dot--seyfert" data-on={on || undefined} style={at(hx, ys)} />
-                            </div>
-                            <div className="bs-axis" style={{ width: plot.width }}>
-                                {ticks.map((t) => (
-                                    <span key={t} style={{ left: sey[t].x }}>
-                                        {t === 0 ? "0h" : clock(t).replace(" 00m", "")}
-                                    </span>
-                                ))}
-                            </div>
-                        </div>
                         </div>
                         <div className="bs-foot" aria-hidden>
                             {[64, 88, 52, 76].map((w, k) => (

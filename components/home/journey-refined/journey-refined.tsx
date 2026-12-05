@@ -14,7 +14,13 @@ import {
 import GalaxyCanvas from "@/components/home/galaxy/galaxy-canvas";
 import GalaxyLite from "@/components/home/galaxy/galaxy-lite";
 import { InstallPill } from "@/components/home/galaxy/install-pill";
+import { formatMemoryMb } from "@/lib/benchmark";
 import { cn } from "@/lib/utils";
+import seyfert288 from "@/public/bench/288s/node/seyfert.json";
+import detritus288 from "@/public/bench/288s/node/detritus_client.json";
+import eris288 from "@/public/bench/288s/node/eris.json";
+import oceanic288 from "@/public/bench/288s/node/oceanic_js.json";
+import discord288 from "@/public/bench/288s/node/discord_js.json";
 
 // THE JOURNEY — the landing as one continuous fall. The visitor writes a
 // /echo in the hero; that exact text rides a packet down through every ring
@@ -80,11 +86,11 @@ const BOTS = [
 ];
 
 const BARS = [
-    { name: "seyfert", mb: 84 },
-    { name: "eris", mb: 90 },
-    { name: "detritus", mb: 111 },
-    { name: "oceanic", mb: 119 },
-    { name: "discord.js", mb: 206 },
+    { name: "seyfert", mb: seyfert288.steadyMedian.pss },
+    { name: "detritus", mb: detritus288.steadyMedian.pss },
+    { name: "eris", mb: eris288.steadyMedian.pss },
+    { name: "oceanic", mb: oceanic288.steadyMedian.pss },
+    { name: "discord.js", mb: discord288.steadyMedian.pss },
 ] as const;
 
 export type EchoPart = "imports" | "options" | "declare" | "run";
@@ -286,7 +292,7 @@ function hudLines(id: StageId, text: string): string[] {
     switch (id) {
         case "gateway": return ["op 0 · INTERACTION_CREATE", `options[0].value = ${JSON.stringify(text)}`, "types: none yet"];
         case "shards": return ["ShardManager → shard 11", "WorkerManager → worker 1", "socket: open"];
-        case "cache": return ["MemoryAdapter ← user, member", "reuse cached data on later lookups", "84 MB in the benchmark"];
+        case "cache": return ["MemoryAdapter ← user, member", "reuse cached data on later lookups", `${formatMemoryMb(seyfert288.steadyMedian.pss)} across 288 shards`];
         case "command": return ["HandleCommand → EchoCommand", "ctx.options.message: string", `= ${JSON.stringify(text)}`];
         case "middleware": return ["none attached to /echo", "yours: next() or stop()"];
         case "core": return ["EchoCommand.run(ctx)", `ctx.write({ content: ${JSON.stringify(text)} })`, "your code: 1 line"];
@@ -525,7 +531,7 @@ function ShardsStage() {
 /* ── 2 · cache ───────────────────────────────────────────────────────── */
 
 function CacheStage() {
-    const multiplier = (BARS[4].mb / BARS[0].mb).toFixed(2);
+    const multiplier = (discord288.steadyMedian.pss / seyfert288.steadyMedian.pss).toFixed(2);
     return (
         <StageShell
             stage="cache"
@@ -534,8 +540,8 @@ function CacheStage() {
         >
             <div id="benchmark" className="grid grid-cols-[minmax(0,1fr)] items-end gap-10 xl:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]">
                 <Reveal className="flex flex-col gap-3">
-                    <span className="journey-refined-metal text-[clamp(72px,9vw,128px)] font-semibold leading-none tracking-[-0.04em]">84<span className="text-[0.4em] tracking-normal"> MB</span></span>
-                    <p className="text-[15px] text-[var(--text-dim)]">median memory under the same gateway load, <span className="text-[var(--text-bright)]">{multiplier}× lighter</span> than discord.js.</p>
+                    <span className="journey-refined-metal text-[clamp(72px,9vw,128px)] font-semibold leading-none tracking-[-0.04em]">{(BARS[0].mb / 1024).toFixed(2)}<span className="text-[0.4em] tracking-normal"> GB</span></span>
+                    <p className="text-[15px] text-[var(--text-dim)]">median PSS across 288 shards (281,374 guilds), <span className="text-[var(--text-bright)]">{multiplier}× lighter</span> than discord.js.</p>
                     <Link href="/benchmark" className={cn(mono, "mt-2 inline-flex min-h-11 items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current text-[11px] tracking-[0.22em] text-[var(--text-dim)] underline-offset-4 hover:text-[var(--text-bright)] hover:underline")}>FULL MEASUREMENTS ↗</Link>
                 </Reveal>
                 <Reveal delay={0.08}>
@@ -546,14 +552,14 @@ function CacheStage() {
                                 <div className="relative h-2 flex-1 bg-white/[0.03]">
                                     <motion.div
                                         className={cn("bench-fill absolute inset-y-0 left-0 origin-left", i === 0 ? "bg-gradient-to-r from-[#b4683c] via-[#ffd9a0] to-[#fff4e2] shadow-[0_0_18px_rgba(255,217,160,0.5)]" : "bg-white/15")}
-                                        style={{ width: `${(b.mb / 220) * 100}%` }}
+                                        style={{ width: `${Math.min(100, (b.mb / (25 * 1024)) * 100)}%` }}
                                         initial={{ scaleX: 0 }}
                                         whileInView={{ scaleX: 1 }}
                                         viewport={{ once: true, margin: "-60px" }}
                                         transition={{ duration: 0.9, delay: 0.1 + i * 0.08, ease: [0.22, 1, 0.36, 1] }}
                                     />
                                 </div>
-                                <span className={cn(mono, "w-14 text-right text-[12px] tabular-nums", i === 0 ? "text-[var(--text-bright)]" : "text-[var(--text-dim)]")}>{b.mb} MB</span>
+                                <span className={cn(mono, "w-20 text-right text-[12px] tabular-nums", i === 0 ? "text-[var(--text-bright)]" : "text-[var(--text-dim)]")}>{formatMemoryMb(b.mb)}</span>
                             </div>
                         ))}
                     </div>

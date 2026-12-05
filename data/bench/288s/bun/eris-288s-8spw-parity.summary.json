@@ -1,0 +1,58 @@
+{
+  "library": "eris",
+  "cacheProfile": "parity",
+  "runtime": "bun",
+  "execPath": "/root/.bun/bin/bun",
+  "totalShards": 288,
+  "shardsPerWorker": 8,
+  "workerCount": 36,
+  "waveSize": 2,
+  "waveIntervalMs": 5000,
+  "intents": 53608191,
+  "reason": "duration_complete",
+  "elapsedMs": 840279,
+  "bootTimeMs": 95244,
+  "allFinishedAtMs": 840278,
+  "crashedWorkers": 0,
+  "maxGuildsCached": 281374,
+  "boot": {
+    "peakPssBytes": 23804901376,
+    "peakRssBytes": 25426763776,
+    "peakCpuPct": 166.1,
+    "maxElLagP99Ms": 7.91
+  },
+  "steady": {
+    "samples": 150,
+    "avgPssBytes": 23747951077,
+    "p95PssBytes": 23780922368,
+    "finalPssBytes": 23754653696,
+    "avgRssBytes": 25370502267,
+    "avgHeapUsedBytes": 17352667775,
+    "avgCpuPct": 23.4,
+    "avgElLagP99Ms": 0.8
+  },
+  "overall": {
+    "peakPssBytes": 23804901376,
+    "peakRssBytes": 25426763776,
+    "peakHeapUsedBytes": 17415528921,
+    "peakCpuPct": 166.1,
+    "maxElLagP99Ms": 7.91
+  },
+  "replayer": {
+    "uptime_ms": 840294,
+    "connected_shards": 288,
+    "identified_total": 288,
+    "burst_done_shards": 288,
+    "finished_shards": 288,
+    "events_sent": 349040,
+    "bytes_sent": 9192252370,
+    "resumes_total": 0,
+    "invalid_sessions": 0,
+    "zombie_timeouts": 0,
+    "unexpected_rest": 0,
+    "op8_requests": 0,
+    "compress_modes": {
+      "none": 288
+    }
+  }
+}

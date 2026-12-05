@@ -1,0 +1,58 @@
+{
+  "library": "detritus-client",
+  "cacheProfile": "minimal",
+  "runtime": "bun",
+  "execPath": "/root/.bun/bin/bun",
+  "totalShards": 288,
+  "shardsPerWorker": 8,
+  "workerCount": 36,
+  "waveSize": 2,
+  "waveIntervalMs": 5000,
+  "intents": 53608191,
+  "reason": "duration_complete",
+  "elapsedMs": 840161,
+  "bootTimeMs": 95090,
+  "allFinishedAtMs": 840160,
+  "crashedWorkers": 0,
+  "maxGuildsCached": 281374,
+  "boot": {
+    "peakPssBytes": 2733689856,
+    "peakRssBytes": 4408819712,
+    "peakCpuPct": 75.2,
+    "maxElLagP99Ms": 2.12
+  },
+  "steady": {
+    "samples": 150,
+    "avgPssBytes": 2664663634,
+    "p95PssBytes": 2695678976,
+    "finalPssBytes": 2654756864,
+    "avgRssBytes": 4343618301,
+    "avgHeapUsedBytes": 1278150018,
+    "avgCpuPct": 18.7,
+    "avgElLagP99Ms": 0.81
+  },
+  "overall": {
+    "peakPssBytes": 2733689856,
+    "peakRssBytes": 4408819712,
+    "peakHeapUsedBytes": 1312042979,
+    "peakCpuPct": 75.2,
+    "maxElLagP99Ms": 2.12
+  },
+  "replayer": {
+    "uptime_ms": 840175,
+    "connected_shards": 288,
+    "identified_total": 288,
+    "burst_done_shards": 288,
+    "finished_shards": 288,
+    "events_sent": 349040,
+    "bytes_sent": 9192254566,
+    "resumes_total": 0,
+    "invalid_sessions": 0,
+    "zombie_timeouts": 0,
+    "unexpected_rest": 0,
+    "op8_requests": 0,
+    "compress_modes": {
+      "none": 288
+    }
+  }
+}
