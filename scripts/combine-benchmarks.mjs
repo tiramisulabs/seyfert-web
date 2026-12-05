@@ -8,7 +8,7 @@ const publicRoot = path.join(root, "public", "bench", "288s");
 const RUNTIMES = ["node", "bun"];
 const PROFILES = ["minimal", "parity"];
 const LIBRARIES = [
-  { key: "seyfert", filePrefix: "seyfert", name: "Seyfert", version: "6.0.0" },
+  { key: "seyfert", filePrefix: "seyfert", name: "Seyfert", version: "6.1.0" },
   { key: "eris", filePrefix: "eris", name: "Eris", version: "0.18.0" },
   { key: "oceanic_js", filePrefix: "oceanic_js", name: "Oceanic", version: "1.15.0" },
   { key: "discord_js", filePrefix: "discord_js", name: "discord.js", version: "14.28.1" },

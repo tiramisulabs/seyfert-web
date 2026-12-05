@@ -63,7 +63,7 @@ const DATASET_LOADERS: Record<
 
 // Seyfert owns --brand-indigo; competitors take distinct non-brand hues.
 const LIBRARIES = {
-  seyfert: { name: "Seyfert", version: "6.0.0", color: "indigo" },
+  seyfert: { name: "Seyfert", version: "6.1.0", color: "indigo" },
   eris: { name: "Eris", version: "0.18.0", color: "pink" },
   oceanic_js: { name: "Oceanic", version: "1.15.0", color: "emerald" },
   discord_js: { name: "discord.js", version: "14.28.1", color: "sky" },
@@ -136,7 +136,7 @@ const BENCH_SOURCE = "https://github.com/tiramisulabs/benchmark";
 const COMPACT_RUN = [
   ["Workload", "288 shards (36 workers × 8) · 281,374 guilds · 349,040 events (8.56 GB)"],
   ["Replay", "Deterministic Go gateway · 18-wave boot (95s) + 10m steady · Node 22.23 & Bun 1.4.5"],
-  ["Versions", ["Seyfert 6.0.0", "Eris 0.18.0", "Oceanic 1.15.0", "discord.js 14.28.1"]],
+  ["Versions", ["Seyfert 6.1.0", "Eris 0.18.0", "Oceanic 1.15.0", "discord.js 14.28.1"]],
 ] as const;
 
 const METHODOLOGY_DETAILS = [
