@@ -17,6 +17,7 @@ import { InstallPill } from "@/components/home/galaxy/install-pill";
 import { formatMemoryMb } from "@/lib/benchmark";
 import { cn } from "@/lib/utils";
 import seyfert288 from "@/public/bench/288s/node/seyfert.json";
+import detritus288 from "@/public/bench/288s/node/detritus_client.json";
 import eris288 from "@/public/bench/288s/node/eris.json";
 import oceanic288 from "@/public/bench/288s/node/oceanic_js.json";
 import discord288 from "@/public/bench/288s/node/discord_js.json";
@@ -86,6 +87,7 @@ const BOTS = [
 
 const BARS = [
     { name: "seyfert", mb: seyfert288.steadyMedian.pss },
+    { name: "detritus", mb: detritus288.steadyMedian.pss },
     { name: "eris", mb: eris288.steadyMedian.pss },
     { name: "oceanic", mb: oceanic288.steadyMedian.pss },
     { name: "discord.js", mb: discord288.steadyMedian.pss },

@@ -4,6 +4,7 @@ import { GeistMono } from "geist/font/mono";
 import { ArmLabel } from "./arm-label";
 import { formatMemoryMb } from "@/lib/benchmark";
 import seyfert from "@/public/bench/288s/node/seyfert.json";
+import detritus from "@/public/bench/288s/node/detritus_client.json";
 import eris from "@/public/bench/288s/node/eris.json";
 import oceanic from "@/public/bench/288s/node/oceanic_js.json";
 import discord from "@/public/bench/288s/node/discord_js.json";
@@ -13,6 +14,7 @@ import discord from "@/public/bench/288s/node/discord_js.json";
 
 const BARS = [
     { name: "seyfert", mb: seyfert.steadyMedian.pss, accent: true },
+    { name: "detritus", mb: detritus.steadyMedian.pss, accent: false },
     { name: "eris", mb: eris.steadyMedian.pss, accent: false },
     { name: "oceanic", mb: oceanic.steadyMedian.pss, accent: false },
     { name: "discord.js", mb: discord.steadyMedian.pss, accent: false },
