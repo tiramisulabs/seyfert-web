@@ -2,124 +2,109 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
-const rawRoot = path.join(root, "data", "bench", "raw");
-const publicRoot = path.join(root, "public", "bench");
-const dirs = ["bun", "deno", "node"];
-const files = {
-  seyfert: "seyfert-98045.txt",
-  oceanic: "oceanic_js-98045.txt",
-  eris: "eris-98045.txt",
-  discord: "discord_js-98045.txt",
-  detritus: "detritus-client-98045.txt",
+const rawRoot = path.join(root, "data", "bench", "288s");
+const publicRoot = path.join(root, "public", "bench", "288s");
+
+const RUNTIMES = ["node", "bun"];
+const LIBRARIES = [
+  { key: "seyfert", filePrefix: "seyfert", name: "Seyfert", version: "6.0.0" },
+  { key: "detritus_client", filePrefix: "detritus-client", name: "Detritus", version: "0.16.3" },
+  { key: "eris", filePrefix: "eris", name: "Eris", version: "0.18.0" },
+  { key: "oceanic_js", filePrefix: "oceanic_js", name: "Oceanic", version: "1.15.0" },
+  { key: "discord_js", filePrefix: "discord_js", name: "discord.js", version: "14.28.1" },
+];
+
+const BUCKET_SIZE = 2; // 2 × 5s = 10s buckets (~84 points over 14m)
+const toMb = (bytes) => Number((bytes / (1024 * 1024)).toFixed(1));
+const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
+const median = (arr) => {
+  if (!arr.length) return 0;
+  const s = [...arr].sort((a, b) => a - b);
+  const mid = s.length / 2;
+  return (s[Math.floor(mid)] + s[Math.ceil(mid) - 1]) / 2;
 };
 
-async function readMetricFile(dir, file) {
-  const content = await fs.readFile(path.join(rawRoot, dir, file), "utf8");
-  return content.replace(/,([^,]*)$/, "$1");
+function chunk(arr, size) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) {
+    out.push(arr.slice(i, i + size));
+  }
+  return out;
 }
 
-async function writeMedianFile(dir, file, data) {
-  await fs.writeFile(
-    path.join(publicRoot, dir, file),
-    JSON.stringify(data, null, 2),
-  );
-}
+await fs.mkdir(publicRoot, { recursive: true });
 
-function chunkArray(arr, size) {
-  return Array.from({ length: Math.ceil(arr.length / size) }, (_, i) =>
-    arr.slice(i * size, i * size + size),
-  );
-}
+for (const runtime of RUNTIMES) {
+  await fs.mkdir(path.join(publicRoot, runtime), { recursive: true });
 
-function processMetrics(chunks) {
-  const result = chunks.map((chunk) => {
-    const sumHeap = chunk.reduce((acc, curr) => acc + curr.heapUsed, 0);
-    const sumHeapTotal = chunk.reduce((acc, curr) => acc + curr.heapTotal, 0);
-    const sumRss = chunk.reduce((acc, curr) => acc + curr.rss, 0);
-    return {
-      heapUsed: Math.round(sumHeap / chunk.length / 1_000_000),
-      heapTotal: Math.round(sumHeapTotal / chunk.length / 1_000_000),
-      rss: Math.round(sumRss / chunk.length / 1_000_000),
+  for (const lib of LIBRARIES) {
+    const jsonlPath = path.join(rawRoot, runtime, `${lib.filePrefix}-288s-8spw.jsonl`);
+    const summaryPath = path.join(rawRoot, runtime, `${lib.filePrefix}-288s-8spw.summary.json`);
+
+    const rawLines = (await fs.readFile(jsonlPath, "utf8"))
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+    const summary = JSON.parse(await fs.readFile(summaryPath, "utf8"));
+
+    const buckets = chunk(rawLines, BUCKET_SIZE);
+    const timeSec = [];
+    const pss = [];
+    const rss = [];
+    const heapUsed = [];
+    const cpu = [];
+    const lagP99 = [];
+
+    for (const b of buckets) {
+      timeSec.push(Math.round(avg(b.map((r) => r.elapsedMs)) / 1000));
+      pss.push(toMb(avg(b.map((r) => r.procPss))));
+      rss.push(toMb(avg(b.map((r) => r.procRss))));
+      heapUsed.push(toMb(avg(b.map((r) => r.heapUsed))));
+      cpu.push(Number(avg(b.map((r) => r.cpuPct)).toFixed(1)));
+      lagP99.push(Number(avg(b.map((r) => r.elLagP99AvgMs)).toFixed(2)));
+    }
+
+    const steadyRows = rawLines.filter((r) => r.phase === "steady");
+    const steadyMedian = {
+      pss: toMb(median(steadyRows.map((r) => r.procPss))),
+      rss: toMb(median(steadyRows.map((r) => r.procRss))),
+      heapUsed: toMb(median(steadyRows.map((r) => r.heapUsed))),
+      cpu: Number(median(steadyRows.map((r) => r.cpuPct)).toFixed(1)),
+      lagP99: Number(median(steadyRows.map((r) => r.elLagP99AvgMs)).toFixed(2)),
     };
-  });
 
-  return {
-    heapUsed: result.map((r) => r.heapUsed),
-    heapTotal: result.map((r) => r.heapTotal),
-    rss: result.map((r) => r.rss),
-  };
+    const output = {
+      library: lib.key,
+      name: lib.name,
+      version: lib.version,
+      runtime,
+      bootTimeSec: Math.round((summary.bootTimeMs ?? 95000) / 1000),
+      guildsCached: summary.maxGuildsCached,
+      eventsSent: summary.replayer?.events_sent ?? 0,
+      crashedWorkers: summary.crashedWorkers,
+      resumes: summary.replayer?.resumes_total ?? 0,
+      zombies: summary.replayer?.zombie_timeouts ?? 0,
+      steadyMedian,
+      bootPeak: {
+        pss: toMb(summary.boot.peakPssBytes),
+        rss: toMb(summary.boot.peakRssBytes),
+        cpu: summary.boot.peakCpuPct,
+        lagP99: summary.boot.maxElLagP99Ms,
+      },
+      timeSec,
+      pss,
+      rss,
+      heapUsed,
+      cpu,
+      lagP99,
+    };
+
+    await fs.writeFile(
+      path.join(publicRoot, runtime, `${lib.key}.json`),
+      JSON.stringify(output, null, 2) + "\n",
+    );
+  }
 }
 
-for (const dir of dirs) {
-  const seyfertFile = await readMetricFile(dir, files.seyfert);
-  const oceanicFile = await readMetricFile(dir, files.oceanic);
-  const erisFile = await readMetricFile(dir, files.eris);
-  const discordFile = await readMetricFile(dir, files.discord);
-  const detritusFile = await readMetricFile(dir, files.detritus);
-
-  const parsedDetritus = chunkArray(JSON.parse(detritusFile), 360);
-  const parsedDiscordjs = chunkArray(JSON.parse(discordFile), 360);
-  const parsedEris = chunkArray(JSON.parse(erisFile), 360);
-  const parsedOceanic = chunkArray(JSON.parse(oceanicFile), 360);
-  const parsedSeyfert = chunkArray(JSON.parse(seyfertFile), 360);
-
-  const {
-    heapUsed: heapUsedDetritus,
-    heapTotal: heapTotalDetritus,
-    rss: rssDetritus,
-  } = processMetrics(parsedDetritus);
-
-  await writeMedianFile(dir, "meadiandetritus.json", {
-    heapUsed: heapUsedDetritus,
-    heapTotal: heapTotalDetritus,
-    rss: rssDetritus,
-  });
-
-  const {
-    heapUsed: heapUsedDiscordjs,
-    heapTotal: heapTotalDiscordjs,
-    rss: rssDiscordjs,
-  } = processMetrics(parsedDiscordjs);
-
-  await writeMedianFile(dir, "meadiandiscordjs.json", {
-    heapUsed: heapUsedDiscordjs,
-    heapTotal: heapTotalDiscordjs,
-    rss: rssDiscordjs,
-  });
-
-  const {
-    heapUsed: heapUsedEris,
-    heapTotal: heapTotalEris,
-    rss: rssEris,
-  } = processMetrics(parsedEris);
-
-  await writeMedianFile(dir, "meadianeris.json", {
-    heapUsed: heapUsedEris,
-    heapTotal: heapTotalEris,
-    rss: rssEris,
-  });
-
-  const {
-    heapUsed: heapUsedOceanic,
-    heapTotal: heapTotalOceanic,
-    rss: rssOceanic,
-  } = processMetrics(parsedOceanic);
-
-  await writeMedianFile(dir, "meadianoceanic.json", {
-    heapUsed: heapUsedOceanic,
-    heapTotal: heapTotalOceanic,
-    rss: rssOceanic,
-  });
-
-  const {
-    heapUsed: heapUsedSeyfert,
-    heapTotal: heapTotalSeyfert,
-    rss: rssSeyfert,
-  } = processMetrics(parsedSeyfert);
-
-  await writeMedianFile(dir, "meadianseyfert.json", {
-    heapUsed: heapUsedSeyfert,
-    heapTotal: heapTotalSeyfert,
-    rss: rssSeyfert,
-  });
-}
+console.log("Generated public/bench/288s/{node,bun}/*.json");

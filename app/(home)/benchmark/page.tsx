@@ -5,85 +5,124 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { BenchmarkChart, chartColor } from "@/components/benchmark-chart";
-import { medianMb } from "@/lib/benchmark";
+import {
+  formatElapsedSec,
+  formatMemoryMb,
+  formatMetricValue,
+  type Bench288Dataset,
+  type BenchMetricUnit,
+} from "@/lib/benchmark";
 import { cn } from "@/lib/utils";
+import nodeSeyfert from "@/public/bench/288s/node/seyfert.json";
+import nodeDetritus from "@/public/bench/288s/node/detritus_client.json";
+import nodeEris from "@/public/bench/288s/node/eris.json";
+import nodeOceanic from "@/public/bench/288s/node/oceanic_js.json";
+import nodeDiscord from "@/public/bench/288s/node/discord_js.json";
 
-type RuntimeKey = "node" | "deno" | "bun";
-type MetricKey = "rss" | "heapUsed" | "heapTotal";
-type LibraryKey = "seyfert" | "discord_js" | "eris" | "oceanic_js" | "detritus_client";
-type BenchmarkSeries = Record<MetricKey, number[]>;
-type RuntimeData = Record<LibraryKey, BenchmarkSeries>;
+type RuntimeKey = "node" | "bun";
+type MetricKey = "pss" | "rss" | "heapUsed" | "cpu" | "lagP99";
+type LibraryKey = "seyfert" | "detritus_client" | "eris" | "oceanic_js" | "discord_js";
+type RuntimeData = Record<LibraryKey, Bench288Dataset>;
 
-const DATA_LOADERS = {
-  node: {
-    seyfert: () => import("@/public/bench/node/meadianseyfert.json"),
-    discord_js: () => import("@/public/bench/node/meadiandiscordjs.json"),
-    eris: () => import("@/public/bench/node/meadianeris.json"),
-    oceanic_js: () => import("@/public/bench/node/meadianoceanic.json"),
-    detritus_client: () => import("@/public/bench/node/meadiandetritus.json")
-  },
-  deno: {
-    seyfert: () => import("@/public/bench/deno/meadianseyfert.json"),
-    discord_js: () => import("@/public/bench/deno/meadiandiscordjs.json"),
-    eris: () => import("@/public/bench/deno/meadianeris.json"),
-    oceanic_js: () => import("@/public/bench/deno/meadianoceanic.json"),
-    detritus_client: () => import("@/public/bench/deno/meadiandetritus.json")
-  },
-  bun: {
-    seyfert: () => import("@/public/bench/bun/meadianseyfert.json"),
-    discord_js: () => import("@/public/bench/bun/meadiandiscordjs.json"),
-    eris: () => import("@/public/bench/bun/meadianeris.json"),
-    oceanic_js: () => import("@/public/bench/bun/meadianoceanic.json"),
-    detritus_client: () => import("@/public/bench/bun/meadiandetritus.json")
-  }
-} as const;
-
-const LIBRARIES = {
-  seyfert: { name: "Seyfert", color: "green" },
-  discord_js: { name: "Discord.js", color: "blue" },
-  eris: { name: "Eris", color: "pink" },
-  oceanic_js: { name: "Oceanic", color: "purple" },
-  detritus_client: { name: "Detritus", color: "orange" }
-} as const;
-
-const RUNTIMES: Record<RuntimeKey, string> = {
-  node: "Node.js",
-  deno: "Deno",
-  bun: "Bun"
+const INITIAL_NODE_DATA: RuntimeData = {
+  seyfert: nodeSeyfert as Bench288Dataset,
+  detritus_client: nodeDetritus as Bench288Dataset,
+  eris: nodeEris as Bench288Dataset,
+  oceanic_js: nodeOceanic as Bench288Dataset,
+  discord_js: nodeDiscord as Bench288Dataset,
 };
 
-const METRICS: Record<MetricKey, { label: string; description: string }> = {
-  rss: { label: "RSS", description: "Total memory held by the process" },
-  heapUsed: { label: "Heap used", description: "Memory actively used by JavaScript" },
-  heapTotal: { label: "Heap total", description: "Total allocated JavaScript heap" }
+const BUN_LOADERS = {
+  seyfert: () => import("@/public/bench/288s/bun/seyfert.json"),
+  detritus_client: () => import("@/public/bench/288s/bun/detritus_client.json"),
+  eris: () => import("@/public/bench/288s/bun/eris.json"),
+  oceanic_js: () => import("@/public/bench/288s/bun/oceanic_js.json"),
+  discord_js: () => import("@/public/bench/288s/bun/discord_js.json"),
+} as const;
+
+// Seyfert owns --brand-indigo; competitors take distinct non-brand hues.
+const LIBRARIES = {
+  seyfert: { name: "Seyfert", version: "6.0.0", color: "indigo" },
+  detritus_client: { name: "Detritus", version: "0.16.3", color: "orange" },
+  eris: { name: "Eris", version: "0.18.0", color: "pink" },
+  oceanic_js: { name: "Oceanic", version: "1.15.0", color: "emerald" },
+  discord_js: { name: "discord.js", version: "14.28.1", color: "sky" },
+} as const;
+
+const ALL_LIBRARIES = Object.keys(LIBRARIES) as LibraryKey[];
+
+const RUNTIMES: Record<RuntimeKey, string> = {
+  node: "Node.js 22",
+  bun: "Bun 1.4",
+};
+
+const METRICS: Record<
+  MetricKey,
+  { label: string; unit: BenchMetricUnit; description: string; summaryLabel: string }
+> = {
+  pss: {
+    label: "PSS",
+    unit: "memory",
+    description:
+      "Proportional Set Size — physical RAM across all 36 workers, counting shared runtime pages once (1 GB = 1024 MB)",
+    summaryLabel: "Steady-state median",
+  },
+  rss: {
+    label: "RSS",
+    unit: "memory",
+    description:
+      "Resident Set Size — unadjusted sum across all 36 worker processes (counts shared runtime binary per process)",
+    summaryLabel: "Steady-state median",
+  },
+  heapUsed: {
+    label: "Heap used",
+    unit: "memory",
+    description: "JavaScript heap actively used across all 36 workers (V8 in Node.js, JavaScriptCore in Bun)",
+    summaryLabel: "Steady-state median",
+  },
+  cpu: {
+    label: "CPU",
+    unit: "percent",
+    description: "Aggregate CPU usage across 12 pinned hardware threads (100% = 1 full thread); steady state is near-idle, boot shows peak load",
+    summaryLabel: "Steady-state median",
+  },
+  lagP99: {
+    label: "Lag p99",
+    unit: "ms",
+    description: "Mean p99 event-loop delay across 36 workers via node:perf_hooks (steady state rests at the profiler idle floor; boot shows peak load)",
+    summaryLabel: "Steady-state median",
+  },
 };
 
 const METRIC_LABELS = Object.fromEntries(
-  Object.entries(METRICS).map(([key, item]) => [key, item.label])
+  Object.entries(METRICS).map(([key, item]) => [key, item.label]),
 ) as Record<MetricKey, string>;
 
-// The run these numbers come from: tiramisulabs/benchmark at df104d9
-// (February 2025), versions from its pnpm-lock.yaml. Its main branch has since
-// moved on to a 32-shard rerun, so the source link pins this commit.
-const BENCH_SOURCE = "https://github.com/tiramisulabs/benchmark/tree/df104d9b8df2ac45a363b2ca389065f08ea3ec54";
-const RUN = [
-  ["Run", "February 2025"],
-  ["Window", "12 hours, sampled every 5 s and averaged per 30 min"],
-  ["Load", "3 shards, every non-privileged intent, only the guild cache enabled"],
-  ["Versions", ["Seyfert 2.2.1 (dev build)", "discord.js 14.18.0", "Eris 0.18.0", "Oceanic 1.11.2", "Detritus 0.16.3"]]
-] as const;
+const BENCH_SOURCE = "https://github.com/tiramisulabs/benchmark";
 
-const formatTime = (minutes: number) => {
-  const hours = Math.floor(minutes / 60);
-  const remainingMinutes = minutes % 60;
-  return hours > 0 ? hours + "h " + remainingMinutes + "m" : remainingMinutes + "m";
-};
+const RUN = [
+  ["Hardware", "Hetzner AX baremetal · AMD Ryzen 7 PRO 8700GE (8c/16t), 64 GB RAM, Ubuntu 24.04"],
+  ["Workload", "288 shards (36 workers × 8) · 281,374 guilds · 349,040 events (8.56 GB uncompressed, base-2) · intents 53608191"],
+  [
+    "Method",
+    "Deterministic Go gateway record & replay · 18-wave boot (max_concurrency 16) + 10 min steady-state · compress: none (omits zlib/zstd inflate overhead) · 0 REST calls, 0 reconnects · replayer pinned to cores 0–3, library to 4–15",
+  ],
+  [
+    "Cache",
+    "Guilds only across all clients — discord.js cannot disable channels (~10.8M) or roles (~10.1M) cache; Seyfert reads raw guild entries via MemoryAdapter instead of hydrating class instances; Eris trims guild sub-caches on guildCreate",
+  ],
+  [
+    "Versions",
+    ["Seyfert 6.0.0", "discord.js 14.28.1", "Eris 0.18.0", "Oceanic 1.15.0", "Detritus 0.16.3"],
+  ],
+  ["Runtimes", ["Node.js 22.23.5", "Bun 1.4.5"]],
+] as const;
 
 function SegmentControl<T extends string>({
   label,
   value,
   options,
-  onChange
+  onChange,
 }: {
   label: string;
   value: T;
@@ -92,10 +131,10 @@ function SegmentControl<T extends string>({
 }) {
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="font-mono text-[9px] tracking-[0.2em] text-[var(--text-dim)]/60 uppercase">
+      <legend className="font-mono text-[10px] tracking-[0.18em] text-[var(--text-dim)] uppercase">
         {label}
       </legend>
-      <div className="flex flex-wrap gap-1 rounded-lg border border-white/8 bg-black/20 p-1">
+      <div className="flex flex-wrap gap-1 rounded-lg border border-white/10 bg-[var(--space-void)]/60 p-1">
         {Object.entries(options).map(([key, optionLabel]) => {
           const active = key === value;
           return (
@@ -105,10 +144,10 @@ function SegmentControl<T extends string>({
               aria-pressed={active}
               onClick={() => onChange(key as T)}
               className={cn(
-                "rounded-md px-3 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-indigo)]",
+                "min-h-9 rounded-md px-3 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-indigo)]",
                 active
-                  ? "bg-white/10 text-[var(--text-bright)]"
-                  : "text-[var(--text-dim)] hover:text-[var(--text-bright)]"
+                  ? "bg-white/12 text-[var(--text-bright)]"
+                  : "text-[var(--text-dim)] hover:text-[var(--text-bright)]",
               )}
             >
               {String(optionLabel)}
@@ -121,95 +160,126 @@ function SegmentControl<T extends string>({
 }
 
 export default function Page() {
-  const [metric, setMetric] = useState<MetricKey>("rss");
+  const [metric, setMetric] = useState<MetricKey>("pss");
   const [runtime, setRuntime] = useState<RuntimeKey>("node");
-  const [runtimeData, setRuntimeData] = useState<RuntimeData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [selectedLibraries, setSelectedLibraries] = useState<LibraryKey[]>(
-    Object.keys(LIBRARIES) as LibraryKey[]
-  );
+  const [runtimeData, setRuntimeData] = useState<RuntimeData>(INITIAL_NODE_DATA);
+  const [loadedRuntime, setLoadedRuntime] = useState<RuntimeKey>("node");
+  const [isLoading, setIsLoading] = useState(false);
+  const [selectedLibraries, setSelectedLibraries] = useState<LibraryKey[]>(ALL_LIBRARIES);
+  const [focusKey, setFocusKey] = useState<LibraryKey | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    if (runtime === "node") {
+      setRuntimeData(INITIAL_NODE_DATA);
+      setLoadedRuntime("node");
+      setIsLoading(false);
+      return;
+    }
 
-    const loadData = async () => {
+    let cancelled = false;
+    const loadBun = async () => {
       setIsLoading(true);
       const entries = await Promise.all(
-        Object.entries(DATA_LOADERS[runtime]).map(async ([key, loader]) => [
+        Object.entries(BUN_LOADERS).map(async ([key, loader]) => [
           key,
-          (await loader()).default
-        ])
+          (await loader()).default as Bench288Dataset,
+        ]),
       );
-
       if (!cancelled) {
         setRuntimeData(Object.fromEntries(entries) as RuntimeData);
+        setLoadedRuntime("bun");
         setIsLoading(false);
       }
     };
 
-    void loadData();
+    void loadBun();
     return () => {
       cancelled = true;
     };
   }, [runtime]);
 
   const chartData = useMemo(() => {
-    if (!runtimeData) return [];
-    return Array.from({ length: 24 }, (_, index) => ({
-      time: index * 30,
-      timeLabel: formatTime(index * 30),
-      seyfert: runtimeData.seyfert[metric][index],
-      discord_js: runtimeData.discord_js[metric][index],
-      eris: runtimeData.eris[metric][index],
-      oceanic_js: runtimeData.oceanic_js[metric][index],
-      detritus_client: runtimeData.detritus_client[metric][index]
+    const baseTimes = runtimeData.seyfert.timeSec;
+    return baseTimes.map((timeSec, index) => ({
+      time: timeSec,
+      timeLabel: formatElapsedSec(timeSec),
+      seyfert: runtimeData.seyfert[metric][index] ?? runtimeData.seyfert[metric].at(-1) ?? 0,
+      detritus_client:
+        runtimeData.detritus_client[metric][index] ?? runtimeData.detritus_client[metric].at(-1) ?? 0,
+      eris: runtimeData.eris[metric][index] ?? runtimeData.eris[metric].at(-1) ?? 0,
+      oceanic_js: runtimeData.oceanic_js[metric][index] ?? runtimeData.oceanic_js[metric].at(-1) ?? 0,
+      discord_js: runtimeData.discord_js[metric][index] ?? runtimeData.discord_js[metric].at(-1) ?? 0,
     }));
   }, [metric, runtimeData]);
 
-  const libraryAverages = useMemo(() => {
-    if (!runtimeData) return null;
-    return Object.fromEntries(
-      (Object.keys(LIBRARIES) as LibraryKey[]).map((key) => {
-        const values = runtimeData[key][metric];
-        return [key, values.reduce((total, value) => total + value, 0) / values.length];
-      })
-    ) as Record<LibraryKey, number>;
-  }, [metric, runtimeData]);
-
-  // the figures the landing quotes: medians, lowest first, each against Seyfert
   const medians = useMemo(() => {
-    if (!runtimeData) return null;
-    const entries = (Object.keys(LIBRARIES) as LibraryKey[]).map((key) => ({ key, mb: medianMb(runtimeData[key][metric]) }));
-    const seyfert = entries.find((entry) => entry.key === "seyfert")!.mb;
+    const entries = ALL_LIBRARIES.map((key) => ({
+      key,
+      value: runtimeData[key].steadyMedian[metric],
+      bootPeak: metric === "cpu" ? runtimeData[key].bootPeak.cpu : metric === "lagP99" ? runtimeData[key].bootPeak.lagP99 : null,
+    }));
+    const seyfert = entries.find((entry) => entry.key === "seyfert")!.value;
     return entries
-      .map((entry) => ({ ...entry, ratio: entry.mb / seyfert }))
-      .sort((left, right) => left.mb - right.mb);
+      .map((entry) => ({
+        ...entry,
+        ratio: seyfert > 0 ? entry.value / seyfert : 1,
+      }))
+      .sort((left, right) => {
+        if (metric === "cpu" || metric === "lagP99") {
+          return (left.bootPeak ?? left.value) - (right.bootPeak ?? right.value);
+        }
+        return left.value - right.value;
+      });
   }, [metric, runtimeData]);
 
   const orderedLibraries = useMemo(() => {
-    if (!libraryAverages) return selectedLibraries;
-
     return [...selectedLibraries].sort(
-      (left, right) => libraryAverages[right] - libraryAverages[left]
+      (left, right) => runtimeData[right].steadyMedian[metric] - runtimeData[left].steadyMedian[metric],
     );
-  }, [libraryAverages, selectedLibraries]);
+  }, [metric, runtimeData, selectedLibraries]);
 
   const chartConfig = useMemo(
-    () => Object.fromEntries(
-      orderedLibraries.map((key) => [
-        key,
-        { label: LIBRARIES[key].name, color: LIBRARIES[key].color }
-      ])
-    ),
-    [orderedLibraries]
+    () =>
+      Object.fromEntries(
+        orderedLibraries.map((key) => [
+          key,
+          { label: LIBRARIES[key].name, color: LIBRARIES[key].color },
+        ]),
+      ),
+    [orderedLibraries],
   );
+
+  const tableRows = useMemo(() => {
+    return ALL_LIBRARIES.map((key) => ({ key, ds: runtimeData[key] })).sort(
+      (a, b) => a.ds.steadyMedian.pss - b.ds.steadyMedian.pss,
+    );
+  }, [runtimeData]);
 
   const toggleLibrary = (key: LibraryKey) => {
     setSelectedLibraries((current) => {
       if (!current.includes(key)) return [...current, key];
-      return current.length === 1 ? current : current.filter((item) => item !== key);
+      if (current.length === 1) return current;
+      const next = current.filter((item) => item !== key);
+      if (focusKey === key) setFocusKey(null);
+      return next;
     });
   };
+
+  const discordSelected = selectedLibraries.includes("discord_js");
+  const isZoomedWithoutDiscord =
+    !discordSelected && selectedLibraries.length === ALL_LIBRARIES.length - 1;
+
+  const toggleZoomWithoutDiscord = () => {
+    if (isZoomedWithoutDiscord) {
+      setSelectedLibraries(ALL_LIBRARIES);
+    } else {
+      setSelectedLibraries(ALL_LIBRARIES.filter((k) => k !== "discord_js"));
+      if (focusKey === "discord_js") setFocusKey(null);
+    }
+  };
+
+  const activeMetric = METRICS[metric];
+  const bootSec = runtimeData.seyfert.bootTimeSec;
 
   return (
     <div className="spiral-page relative min-h-screen overflow-hidden pt-15">
@@ -219,34 +289,41 @@ export default function Page() {
       <div className="relative mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
         <section className="grid gap-10 lg:grid-cols-12 lg:gap-x-16">
           <div className="flex flex-col gap-6 lg:col-span-5">
-            <h1 className="max-w-[12ch] text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.025em] sm:text-5xl">
-              Memory under a <span className="text-[var(--brand-indigo)]">twelve-hour sky</span>
+            <h1 className="max-w-[13ch] text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.025em] sm:text-5xl">
+              Memory at <span className="text-[var(--brand-indigo)]">288-shard scale</span>
             </h1>
             <p className="max-w-[48ch] text-[15px] leading-relaxed text-[var(--text-dim)]">
-              Five Discord clients under the same gateway workload.
+              Five Discord clients replaying the exact same 281,374-guild production capture across 36 workers.
+              Zero rate-limit noise, zero drift — every library receives the same 349,040 events in the same order.
             </p>
             <Link
               href={BENCH_SOURCE}
-              className="flex w-fit items-center gap-2 font-mono text-[10px] tracking-[0.18em] text-[var(--text-dim)] transition-colors hover:text-[var(--text-bright)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)]"
+              className="flex min-h-11 w-fit items-center gap-2 font-mono text-[10px] tracking-[0.18em] text-[var(--text-dim)] transition-colors hover:text-[var(--text-bright)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)]"
             >
               <HugeiconsIcon icon={Github01Icon} className="size-4" />
               BENCHMARK SOURCE ↗
             </Link>
           </div>
 
-          <div className="lg:col-span-7 lg:col-start-6 lg:pt-9">
+          <div className="lg:col-span-7 lg:col-start-6 lg:pt-4">
             <dl className="border-t border-white/10">
               {RUN.map(([term, value]) => (
-                <div key={term} className="grid grid-cols-[5.5rem_1fr] items-baseline gap-3 border-b border-white/10 py-4 sm:grid-cols-[7rem_1fr]">
-                  <dt className="font-mono text-[9px] tracking-[0.18em] text-[var(--text-dim)]/60 uppercase">{term}</dt>
+                <div
+                  key={term}
+                  className="grid grid-cols-[5.5rem_1fr] items-baseline gap-3 border-b border-white/10 py-3.5 sm:grid-cols-[7rem_1fr]"
+                >
+                  <dt className="font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase">
+                    {term}
+                  </dt>
                   <dd className="text-sm font-medium text-[var(--text-bright)]">
-                    {typeof value === "string" ? value : value.map((item, index) => (
-                      // lines break at the separators, never inside a version
-                      <Fragment key={item}>
-                        {index > 0 && " · "}
-                        <span className="whitespace-nowrap">{item}</span>
-                      </Fragment>
-                    ))}
+                    {typeof value === "string"
+                      ? value
+                      : value.map((item, index) => (
+                          <Fragment key={item}>
+                            {index > 0 && " · "}
+                            <span className="whitespace-nowrap">{item}</span>
+                          </Fragment>
+                        ))}
                   </dd>
                 </div>
               ))}
@@ -254,11 +331,13 @@ export default function Page() {
           </div>
         </section>
 
-        <section className="relative mt-14 overflow-hidden rounded-xl border border-white/10 bg-[var(--space-deep)]/75 shadow-[0_28px_90px_-48px_rgba(37,99,235,0.65)] backdrop-blur-sm sm:mt-20">
+        <section className="relative mt-14 overflow-hidden rounded-xl border border-white/10 bg-[var(--space-deep)]/80 backdrop-blur-sm sm:mt-20">
           <div className="flex flex-col gap-6 border-b border-white/10 px-4 py-5 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <h2 className="text-xl font-semibold tracking-[-0.015em]">Memory usage</h2>
-              <p className="mt-1 text-xs text-[var(--text-dim)]">{METRICS[metric].description}</p>
+              <h2 className="text-xl font-semibold tracking-[-0.015em]">
+                {activeMetric.label} over time
+              </h2>
+              <p className="mt-1 text-xs text-[var(--text-dim)]">{activeMetric.description}</p>
             </div>
 
             <div className="flex flex-col gap-4 sm:flex-row">
@@ -267,37 +346,67 @@ export default function Page() {
             </div>
           </div>
 
-          {/* the results double as the series toggles: each cell is one
-              library's median for the selected runtime and metric */}
           <div className="border-b border-white/8 px-4 py-4 sm:px-6">
-            <p className="font-mono text-[9px] tracking-[0.2em] text-[var(--text-dim)]/60 uppercase">
-              Median over 12 hours · {RUNTIMES[runtime]} · {METRICS[metric].label}
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-label="Libraries in the chart">
-              {(medians ?? (Object.keys(LIBRARIES) as LibraryKey[]).map((key) => ({ key, mb: null, ratio: null }))).map(({ key, mb, ratio }) => {
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase">
+                {activeMetric.summaryLabel} · {RUNTIMES[loadedRuntime]} · {activeMetric.label} · click any library to rescale
+              </p>
+              <button
+                type="button"
+                onClick={toggleZoomWithoutDiscord}
+                className="min-h-8 rounded-md border border-white/10 bg-[var(--space-void)]/60 px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] text-[var(--brand-indigo)] uppercase transition-colors hover:border-[var(--brand-indigo)]/50 hover:bg-[var(--brand-indigo)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-indigo)]"
+              >
+                {isZoomedWithoutDiscord ? "Show all 5" : "Hide discord.js to zoom"}
+              </button>
+            </div>
+
+            <div
+              className="mt-3 grid grid-cols-2 divide-x divide-y divide-white/8 overflow-hidden rounded-lg border border-white/10 sm:grid-cols-5 sm:divide-y-0"
+              aria-label="Libraries in the chart"
+            >
+              {medians.map(({ key, value, bootPeak, ratio }) => {
                 const active = selectedLibraries.includes(key);
-                const seyfert = key === "seyfert";
+                const onlyRemaining = active && selectedLibraries.length === 1;
+                const isSeyfert = key === "seyfert";
+                const showBootSubline = metric === "cpu" || metric === "lagP99";
                 return (
                   <button
                     key={key}
                     type="button"
                     aria-pressed={active}
+                    aria-disabled={onlyRemaining || undefined}
+                    title={onlyRemaining ? "At least one series must stay visible" : undefined}
                     onClick={() => toggleLibrary(key)}
+                    onPointerEnter={() => active && setFocusKey(key)}
+                    onPointerLeave={() => setFocusKey(null)}
+                    onFocus={() => active && setFocusKey(key)}
+                    onBlur={() => setFocusKey(null)}
                     className={cn(
-                      "flex flex-col items-start gap-1 rounded-lg border px-3 py-2.5 text-left transition-[opacity,border-color,background-color] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-indigo)]",
-                      seyfert ? "border-white/20 bg-white/[0.06]" : "border-white/8 bg-black/20 hover:border-white/15",
-                      !active && "opacity-40"
+                      "flex flex-col items-start gap-1 px-3 py-3 text-left transition-[opacity,background-color] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand-indigo)] first:col-span-2 sm:first:col-span-1",
+                      isSeyfert
+                        ? "bg-[var(--brand-indigo)]/[0.08] hover:bg-[var(--brand-indigo)]/[0.12]"
+                        : "bg-[var(--space-void)]/40 hover:bg-white/[0.04]",
+                      !active && "opacity-40",
+                      onlyRemaining && "cursor-default",
                     )}
                   >
                     <span className="flex items-center gap-2 font-mono text-[10px] tracking-[0.08em] text-[var(--text-dim)]">
-                      <span aria-hidden className="size-2 rounded-sm" style={{ backgroundColor: chartColor(LIBRARIES[key].color) }} />
+                      <span
+                        aria-hidden
+                        className="size-2 rounded-sm"
+                        style={{ backgroundColor: chartColor(LIBRARIES[key].color) }}
+                      />
                       {LIBRARIES[key].name}
                     </span>
                     <span className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-[var(--text-bright)]">
-                      {mb === null ? "…" : `${mb} MB`}
+                      {formatMetricValue(value, activeMetric.unit)}
                     </span>
                     <span className="font-mono text-[10px] text-[var(--text-dim)]">
-                      {ratio === null ? " " : seyfert ? "Baseline" : `${ratio.toFixed(2)}× Seyfert`}
+                      {showBootSubline && bootPeak !== null
+                        ? `${metric === "lagP99" ? "Boot worst" : "Boot peak"}: ${formatMetricValue(bootPeak, activeMetric.unit)}`
+                        : isSeyfert
+                          ? "Baseline"
+                          : `${ratio.toFixed(2)}× Seyfert`}
                     </span>
                   </button>
                 );
@@ -305,7 +414,7 @@ export default function Page() {
             </div>
           </div>
 
-          <div className="relative h-[390px] px-2 py-5 sm:h-[540px] sm:px-5" aria-busy={isLoading}>
+          <div className="relative h-[340px] px-2 pt-7 pb-4 sm:h-[480px] sm:px-5" aria-busy={isLoading}>
             {isLoading && (
               <div className="absolute inset-0 z-20 grid place-items-center bg-[var(--space-deep)]/70 backdrop-blur-sm">
                 <div className="flex items-center gap-3 font-mono text-[10px] tracking-[0.18em] text-[var(--text-dim)] uppercase">
@@ -315,9 +424,101 @@ export default function Page() {
               </div>
             )}
 
-            <BenchmarkChart data={chartData} config={chartConfig} />
+            <BenchmarkChart
+              data={chartData}
+              config={chartConfig}
+              unit={activeMetric.unit}
+              focusKey={focusKey}
+              markerTime={bootSec}
+              markerLabel={`Steady state · ${formatElapsedSec(bootSec)}`}
+              ariaLabel={`${activeMetric.label} across 288 shards over time on ${RUNTIMES[loadedRuntime]}. Full values follow in the table.`}
+            />
           </div>
 
+          <div className="border-t border-white/10 px-4 py-5 sm:px-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase">
+                Boot vs steady-state breakdown · {RUNTIMES[loadedRuntime]} · 288 shards (36 workers × 8)
+              </p>
+              <p className="font-mono text-[10px] tracking-[0.12em] text-[var(--text-dim)] uppercase">
+                281,374 guilds · 0 crashes · 0 resumes
+              </p>
+            </div>
+
+            <div className="relative mt-4">
+              <div className="overflow-x-auto pb-1">
+                <table className="w-full min-w-[680px] border-collapse text-left font-mono text-xs tabular-nums">
+                  <thead>
+                    <tr className="border-b border-white/10 text-[10px] tracking-[0.12em] text-[var(--text-dim)] uppercase">
+                      <th className="py-2.5 pr-4 font-normal">Library</th>
+                      <th className="px-3 py-2.5 text-right font-normal">Steady PSS</th>
+                      <th className="px-3 py-2.5 text-right font-normal">Steady RSS</th>
+                      <th className="px-3 py-2.5 text-right font-normal">Steady Heap</th>
+                      <th className="px-3 py-2.5 text-right font-normal">Boot Peak PSS</th>
+                      <th className="px-3 py-2.5 text-right font-normal">Boot Peak CPU</th>
+                      <th className="py-2.5 pl-3 text-right font-normal">Boot Worst Lag p99</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tableRows.map(({ key, ds }) => {
+                      const isSeyfert = key === "seyfert";
+                      return (
+                        <tr
+                          key={key}
+                          className={cn(
+                            "border-b border-white/8 transition-colors hover:bg-white/[0.02]",
+                            isSeyfert && "bg-[var(--brand-indigo)]/[0.05]",
+                          )}
+                        >
+                          <td className="py-3 pr-4">
+                            <span className="flex items-center gap-2.5">
+                              <span
+                                aria-hidden
+                                className="size-2 rounded-sm"
+                                style={{ backgroundColor: chartColor(LIBRARIES[key].color) }}
+                              />
+                              <span
+                                className={cn(
+                                  "font-medium",
+                                  isSeyfert ? "text-[var(--brand-indigo)]" : "text-[var(--text-bright)]",
+                                )}
+                              >
+                                {ds.name}
+                              </span>
+                              <span className="text-[10px] text-[var(--text-dim)]">{ds.version}</span>
+                            </span>
+                          </td>
+                          <td
+                            className={cn(
+                              "px-3 py-3 text-right font-medium",
+                              isSeyfert ? "text-[var(--brand-indigo)]" : "text-[var(--text-bright)]",
+                            )}
+                          >
+                            {formatMemoryMb(ds.steadyMedian.pss)}
+                          </td>
+                          <td className="px-3 py-3 text-right text-[var(--text-dim)]">
+                            {formatMemoryMb(ds.steadyMedian.rss)}
+                          </td>
+                          <td className="px-3 py-3 text-right text-[var(--text-dim)]">
+                            {formatMemoryMb(ds.steadyMedian.heapUsed)}
+                          </td>
+                          <td className="px-3 py-3 text-right text-[var(--text-dim)]">
+                            {formatMemoryMb(ds.bootPeak.pss)}
+                          </td>
+                          <td className="px-3 py-3 text-right text-[var(--text-dim)]">
+                            {ds.bootPeak.cpu.toFixed(1)}%
+                          </td>
+                          <td className="py-3 pl-3 text-right text-[var(--text-dim)]">
+                            {formatMetricValue(ds.bootPeak.lagP99, "ms")}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </section>
       </div>
     </div>

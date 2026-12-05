@@ -2,22 +2,27 @@ import Link from "next/link";
 import * as motion from "motion/react-client";
 import { GeistMono } from "geist/font/mono";
 import { ArmLabel } from "./arm-label";
+import { formatMemoryMb } from "@/lib/benchmark";
+import seyfert from "@/public/bench/288s/node/seyfert.json";
+import detritus from "@/public/bench/288s/node/detritus_client.json";
+import eris from "@/public/bench/288s/node/eris.json";
+import oceanic from "@/public/bench/288s/node/oceanic_js.json";
+import discord from "@/public/bench/288s/node/discord_js.json";
 
-// Luminosity, read like an instrument: a spectrometer-style plot of median
-// memory under identical gateway load. Data from public/bench (medians).
+// Luminosity, read like an instrument: spectrometer-style plot of steady-state
+// median PSS across 288 shards (36 workers × 8, 281,374 guilds) on Node.js 22.
 
 const BARS = [
-    { name: "seyfert", mb: 84, accent: true },
-    { name: "eris", mb: 90, accent: false },
-    { name: "detritus", mb: 111, accent: false },
-    { name: "oceanic", mb: 119, accent: false },
-    { name: "discord.js", mb: 206, accent: false },
+    { name: "seyfert", mb: seyfert.steadyMedian.pss, accent: true },
+    { name: "detritus", mb: detritus.steadyMedian.pss, accent: false },
+    { name: "eris", mb: eris.steadyMedian.pss, accent: false },
+    { name: "oceanic", mb: oceanic.steadyMedian.pss, accent: false },
+    { name: "discord.js", mb: discord.steadyMedian.pss, accent: false },
 ] as const;
 
-const MAX = 220; // plot ceiling, MB
-// 206/84 → how many of us fit in one of them
-const MULTIPLIER = (BARS[4].mb / BARS[0].mb).toFixed(2);
-const TICKS = [0, 55, 110, 165, 220] as const;
+const MAX = 25 * 1024; // 25 GB ceiling, in MB
+const MULTIPLIER = (discord.steadyMedian.pss / seyfert.steadyMedian.pss).toFixed(2);
+const TICKS = [0, 5, 10, 15, 20, 25] as const;
 
 export function BenchTeaser() {
     return (
@@ -29,18 +34,16 @@ export function BenchTeaser() {
                     Shine brighter,{" "}
                     <span className="text-[var(--brand-indigo)]">burn less</span>
                 </h2>
-                {/* absolute + multiplier framing (the Bun pattern): the number
-                     AND what it means, before the reader parses any bar */}
                 <p className="max-w-[42ch] text-[15px] leading-relaxed text-[var(--text-dim)]">
-                    84&nbsp;MB where discord.js needs 206 —{" "}
+                    {formatMemoryMb(BARS[0].mb)} where discord.js needs {formatMemoryMb(BARS[4].mb)} —{" "}
                     <span className="text-[var(--text-bright)]">
                         {MULTIPLIER}× lighter
                     </span>{" "}
-                    under the same load.
+                    across 288 shards and 281,374 guilds.
                 </p>
                 <Link
                     href="/benchmark"
-                    className={`${GeistMono.className} text-[11px] tracking-[0.25em] text-[var(--text-dim)] underline-offset-4 hover:text-[var(--text-bright)] hover:underline`}
+                    className={`${GeistMono.className} inline-flex min-h-11 w-fit items-center text-[11px] tracking-[0.25em] text-[var(--text-dim)] underline-offset-4 hover:text-[var(--text-bright)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)]`}
                 >
                     FULL MEASUREMENTS ↗
                 </Link>
@@ -48,39 +51,45 @@ export function BenchTeaser() {
 
             {/* the readout */}
             <div className="lg:col-span-8 lg:col-start-5">
-                {/* tick scale */}
-                <div className="relative mb-2 hidden sm:ml-28 sm:mr-16 sm:block">
-                    <div className={`${GeistMono.className} flex justify-between text-[9px] tracking-[0.15em] text-[var(--text-dim)]/50`}>
-                        {TICKS.map((t) => (
-                            <span key={t}>{t}</span>
-                        ))}
-                    </div>
-                    <div className="mt-1 flex justify-between">
-                        {TICKS.map((t) => (
-                            <span key={t} className="h-1.5 w-px bg-white/15" />
-                        ))}
-                    </div>
+                {/* exact percentage-aligned tick scale matching w-24 + gap-4 left (ml-28) and gap-4 + w-20 right (mr-24) */}
+                <div aria-hidden className="relative mb-3 hidden h-5 sm:ml-28 sm:mr-24 sm:block">
+                    {TICKS.map((t) => {
+                        const pct = (t / 25) * 100;
+                        const tx = t === 0 ? "0%" : t === 25 ? "-100%" : "-50%";
+                        return (
+                            <span
+                                key={t}
+                                className={`${GeistMono.className} absolute top-0 whitespace-nowrap text-[9px] tracking-[0.12em] text-[var(--text-dim)]`}
+                                style={{ left: `${pct}%`, transform: `translateX(${tx})` }}
+                            >
+                                {t === 0 ? "0" : `${t} GB`}
+                            </span>
+                        );
+                    })}
+                    {TICKS.map((t) => (
+                        <span
+                            key={`m-${t}`}
+                            className="absolute bottom-0 h-1.5 w-px bg-white/15"
+                            style={{ left: `${(t / 25) * 100}%` }}
+                        />
+                    ))}
                 </div>
 
                 <div className="flex flex-col">
                     {BARS.map((b, i) => (
-                        <div key={b.name} className="group flex items-center gap-4 border-b border-white/8 py-4 first:border-t">
-                            <span className={`${GeistMono.className} w-16 sm:w-24 shrink-0 text-right text-[11px] tracking-[0.1em] ${b.accent ? "text-[var(--brand-indigo)]" : "text-[var(--text-dim)]"}`}>
+                        <div key={b.name} className="group flex items-center gap-3 border-b border-white/8 py-4 first:border-t sm:gap-4">
+                            <span className={`${GeistMono.className} w-20 shrink-0 text-right text-[11px] tracking-[0.04em] sm:w-24 sm:tracking-[0.1em] ${b.accent ? "text-[var(--brand-indigo)]" : "text-[var(--text-dim)]"}`}>
                                 {b.name}
                             </span>
                             <div className="relative h-2 flex-1">
-                                {/* faint full-scale track with tick marks */}
                                 <div className="absolute inset-0 bg-white/[0.03]" />
-                                {/* the readout draws itself as it enters: each
-                                     bar sweeps to its measurement, top-down —
-                                     scaleX (compositor), never width (layout) */}
                                 <motion.div
                                     className={
                                         b.accent
                                             ? "bench-fill absolute inset-y-0 left-0 origin-left bg-gradient-to-r from-[var(--brand-indigo)] to-[var(--brand-purple)]"
                                             : "bench-fill absolute inset-y-0 left-0 origin-left bg-white/10 transition-colors duration-300 group-hover:bg-white/15"
                                     }
-                                    style={{ width: `${(b.mb / MAX) * 100}%` }}
+                                    style={{ width: `${Math.min(100, (b.mb / MAX) * 100)}%` }}
                                     initial={{ scaleX: 0 }}
                                     whileInView={{ scaleX: 1 }}
                                     viewport={{ once: true, margin: "-60px" }}
@@ -91,19 +100,22 @@ export function BenchTeaser() {
                                     }}
                                 />
                             </div>
-                            <span className={`${GeistMono.className} w-14 sm:w-16 shrink-0 text-[11px] tabular-nums ${b.accent ? "text-[var(--brand-indigo)]" : "text-[var(--text-dim)]/70"}`}>
-                                {b.mb}&nbsp;MB
+                            <span className={`${GeistMono.className} w-18 shrink-0 text-right text-[11px] tabular-nums sm:w-20 ${b.accent ? "text-[var(--brand-indigo)]" : "text-[var(--text-dim)]"}`}>
+                                {formatMemoryMb(b.mb)}
                             </span>
                         </div>
                     ))}
                 </div>
 
-                <div className={`${GeistMono.className} mt-3 flex flex-wrap items-center gap-3 text-[9px] tracking-[0.2em] text-[var(--text-dim)]/60`}>
+                <div className={`${GeistMono.className} mt-3 flex flex-wrap items-center gap-3 text-[10px] tracking-[0.16em] text-[var(--text-dim)]`}>
                     <span className="text-[var(--brand-indigo)]">◆ THIS FRAMEWORK</span>
-                    {/* "no smart fridges" — callback to the classic site's
-                         memory-management testimonial */}
-                    <span>MEDIAN RSS OF 24 SAMPLED RUNS · SAME GATEWAY WORKLOAD · NODE · NO SMART FRIDGES REQUIRED</span>
-                    <Link href="/benchmark" className="underline-offset-2 hover:text-[var(--text-bright)] hover:underline">RAW DATA ↗</Link>
+                    <span>STEADY MEDIAN PSS · 288 SHARDS (36×8) · 281,374 GUILDS · NODE 22 · NO SMART FRIDGES REQUIRED</span>
+                    <Link
+                        href="/benchmark"
+                        className="underline-offset-2 hover:text-[var(--text-bright)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)]"
+                    >
+                        RAW DATA ↗
+                    </Link>
                 </div>
 
             </div>

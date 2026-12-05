@@ -1,0 +1,57 @@
+{
+  "library": "discord_js",
+  "runtime": "node",
+  "execPath": "/usr/bin/node",
+  "totalShards": 288,
+  "shardsPerWorker": 8,
+  "workerCount": 36,
+  "waveSize": 2,
+  "waveIntervalMs": 5000,
+  "intents": 53608191,
+  "reason": "duration_complete",
+  "elapsedMs": 840430,
+  "bootTimeMs": 95261,
+  "allFinishedAtMs": 840430,
+  "crashedWorkers": 0,
+  "maxGuildsCached": 281374,
+  "boot": {
+    "peakPssBytes": 25353969664,
+    "peakRssBytes": 27284336640,
+    "peakCpuPct": 375.5,
+    "maxElLagP99Ms": 185.07
+  },
+  "steady": {
+    "samples": 150,
+    "avgPssBytes": 25053810749,
+    "p95PssBytes": 25061709824,
+    "finalPssBytes": 25061474304,
+    "avgRssBytes": 26984185556,
+    "avgHeapUsedBytes": 22810587956,
+    "avgCpuPct": 16.4,
+    "avgElLagP99Ms": 11.37
+  },
+  "overall": {
+    "peakPssBytes": 25353969664,
+    "peakRssBytes": 27284336640,
+    "peakHeapUsedBytes": 23029584048,
+    "peakCpuPct": 375.5,
+    "maxElLagP99Ms": 187.04
+  },
+  "replayer": {
+    "uptime_ms": 840456,
+    "connected_shards": 288,
+    "identified_total": 288,
+    "burst_done_shards": 288,
+    "finished_shards": 288,
+    "events_sent": 349040,
+    "bytes_sent": 9192254692,
+    "resumes_total": 0,
+    "invalid_sessions": 0,
+    "zombie_timeouts": 0,
+    "unexpected_rest": 0,
+    "op8_requests": 0,
+    "compress_modes": {
+      "none": 288
+    }
+  }
+}
