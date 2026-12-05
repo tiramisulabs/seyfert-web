@@ -47,6 +47,31 @@ client.start()
 When the bot starts, the commands will be uploaded to Discord, and a `./commands.json` file (cachePath) will be created to store them. This helps detect changes and prevents re-uploading them every time.
 </Callout>
 
+### Uploading to a development guild
+
+From Seyfert 6.1.0, you can pass `guildId` (a single guild ID or an array of guild IDs) to `client.uploadCommands()` to upload your unscoped commands to a test server instead of globally, without adding `guildId` to every `@Declare`:
+
+```ts title="src/index.ts" copy
+import { Client } from 'seyfert';
+
+const client = new Client();
+
+client.start().then(() =>
+  client.uploadCommands({
+    cachePath: './commands.json',
+    guildId: process.env.DEV_GUILD_ID,
+  }),
+);
+```
+
+Keep these rules in mind when redirecting uploads to a guild:
+
+- The global scope is left untouched, so any command already registered globally remains active and will appear twice in that guild (Seyfert logs a warning when `cachePath` records those global commands).
+- Commands declared with their own `guildId` stay in their declared guilds and win if a redirected command has the same name and type in that guild.
+- Entry point commands are skipped because Discord only accepts them globally, and Discord ignores `contexts` and `integrationTypes` on guild-scoped commands.
+- A later `client.uploadCommands({ cachePath: './commands.json' })` without `guildId` clears the redirected guild commands as long as it uses the same `cachePath`.
+- Passing an empty array or an empty string throws `SeyfertError` (`BAD_OPTION`). Omit `guildId` to upload globally.
+
 With this, you can run your bot and test the `/ping` command on Discord. You should see your bot's latency!
 
 ## Using Options

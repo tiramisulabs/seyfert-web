@@ -29,7 +29,8 @@ import { Declare, Command, IgnoreCommand } from 'seyfert';
     // List of permissions required by the bot
     botPermissions: ['ManageGuild'],
 
-    // List of server IDs to register the command
+    // Restrict registration (and prefix dispatch) to these guild IDs instead of globally.
+    // For temporary dev uploads of unscoped commands, omit this and use client.uploadCommands({ guildId }).
     guildId: ['1003825077969764412'],
 
     // Determines if the command is NSFW

@@ -108,6 +108,8 @@ export class HandlingErrors extends Command {
 }
 ```
 
+`onMiddlewaresError` also receives a third `metadata` argument (`{ middleware, scope, stage }` from Seyfert 6.1.0) identifying which middleware stopped the chain, whether it was `'global'` or `'command'`, and which [middleware stage](/docs/learn/commands/middlewares#middleware-stages) it ran in.
+
 ### Missing member permissions
 
 When a member doesn't have the required permissions specified in `defaultMemberPermissions`:
@@ -148,7 +150,7 @@ Beyond error handlers, Seyfert provides lifecycle hooks for additional control:
 import { Command, type CommandContext, type UsingClient } from "seyfert";
 
 export class MyCommand extends Command {
-  // Called before middlewares run
+  // Called before `afterOptions` middlewares run
   async onBeforeMiddlewares(context: CommandContext) {}
 
   // Called before options are parsed — useful for early deferral

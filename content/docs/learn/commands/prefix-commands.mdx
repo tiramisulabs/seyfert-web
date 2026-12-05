@@ -116,6 +116,8 @@ const client = new Client({
 
 Just like with `application commands`, you can configure options for `prefix commands`. The only thing you need to do is declare them as you do with application commands. They are parsed with a regex that indicates that options will be split when followed by `-`. To replace the parser, subclass [`HandleCommand`](/docs/api/HandleCommand:Class), override `argsParser(content, command, message)`, and pass that class with `client.setServices({ handleCommand })`.
 
+From Seyfert 6.1.0, prefix command arguments are parsed during the options phase (after `beforePermissions`, permission checks, `beforeOptions`, and `onBeforeOptions`) rather than before the context exists. That means `beforePermissions` and `beforeOptions` middlewares can reject a prefix command before argument parsing runs, and `context.resolver` has no option values until after `onBeforeOptions`.
+
 Here's a short template showing how options work in prefix commands.
 
 ```txt hideLineNumbers title="Prefix Command Template"
