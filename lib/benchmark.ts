@@ -8,6 +8,7 @@ export interface Bench288Dataset {
     name: string;
     version: string;
     runtime: "node" | "bun";
+    cacheProfile?: "minimal" | "parity";
     bootTimeSec: number;
     guildsCached: number;
     eventsSent: number;

@@ -20,11 +20,12 @@ import nodeOceanic from "@/public/bench/288s/node/oceanic_js.json";
 import nodeDiscord from "@/public/bench/288s/node/discord_js.json";
 
 type RuntimeKey = "node" | "bun";
+type CacheProfileKey = "minimal" | "parity";
 type MetricKey = "pss" | "rss" | "heapUsed" | "cpu" | "lagP99";
 type LibraryKey = "seyfert" | "detritus_client" | "eris" | "oceanic_js" | "discord_js";
 type RuntimeData = Record<LibraryKey, Bench288Dataset>;
 
-const INITIAL_NODE_DATA: RuntimeData = {
+const INITIAL_NODE_MINIMAL: RuntimeData = {
   seyfert: nodeSeyfert as Bench288Dataset,
   detritus_client: nodeDetritus as Bench288Dataset,
   eris: nodeEris as Bench288Dataset,
@@ -32,13 +33,39 @@ const INITIAL_NODE_DATA: RuntimeData = {
   discord_js: nodeDiscord as Bench288Dataset,
 };
 
-const BUN_LOADERS = {
-  seyfert: () => import("@/public/bench/288s/bun/seyfert.json"),
-  detritus_client: () => import("@/public/bench/288s/bun/detritus_client.json"),
-  eris: () => import("@/public/bench/288s/bun/eris.json"),
-  oceanic_js: () => import("@/public/bench/288s/bun/oceanic_js.json"),
-  discord_js: () => import("@/public/bench/288s/bun/discord_js.json"),
-} as const;
+const DATASET_LOADERS: Record<
+  `${RuntimeKey}:${CacheProfileKey}`,
+  Record<LibraryKey, () => Promise<{ default: unknown }>>
+> = {
+  "node:minimal": {
+    seyfert: async () => ({ default: nodeSeyfert }),
+    detritus_client: async () => ({ default: nodeDetritus }),
+    eris: async () => ({ default: nodeEris }),
+    oceanic_js: async () => ({ default: nodeOceanic }),
+    discord_js: async () => ({ default: nodeDiscord }),
+  },
+  "node:parity": {
+    seyfert: () => import("@/public/bench/288s/node/seyfert-parity.json"),
+    detritus_client: () => import("@/public/bench/288s/node/detritus_client-parity.json"),
+    eris: () => import("@/public/bench/288s/node/eris-parity.json"),
+    oceanic_js: () => import("@/public/bench/288s/node/oceanic_js-parity.json"),
+    discord_js: () => import("@/public/bench/288s/node/discord_js-parity.json"),
+  },
+  "bun:minimal": {
+    seyfert: () => import("@/public/bench/288s/bun/seyfert.json"),
+    detritus_client: () => import("@/public/bench/288s/bun/detritus_client.json"),
+    eris: () => import("@/public/bench/288s/bun/eris.json"),
+    oceanic_js: () => import("@/public/bench/288s/bun/oceanic_js.json"),
+    discord_js: () => import("@/public/bench/288s/bun/discord_js.json"),
+  },
+  "bun:parity": {
+    seyfert: () => import("@/public/bench/288s/bun/seyfert-parity.json"),
+    detritus_client: () => import("@/public/bench/288s/bun/detritus_client-parity.json"),
+    eris: () => import("@/public/bench/288s/bun/eris-parity.json"),
+    oceanic_js: () => import("@/public/bench/288s/bun/oceanic_js-parity.json"),
+    discord_js: () => import("@/public/bench/288s/bun/discord_js-parity.json"),
+  },
+};
 
 // Seyfert owns --brand-indigo; competitors take distinct non-brand hues.
 const LIBRARIES = {
@@ -54,6 +81,16 @@ const ALL_LIBRARIES = Object.keys(LIBRARIES) as LibraryKey[];
 const RUNTIMES: Record<RuntimeKey, string> = {
   node: "Node.js 22",
   bun: "Bun 1.4",
+};
+
+const CACHE_PROFILES: Record<CacheProfileKey, string> = {
+  minimal: "Minimal",
+  parity: "Same cache",
+};
+
+const CACHE_DESCRIPTIONS: Record<CacheProfileKey, string> = {
+  minimal: "Guilds only where supported (discord.js retains channels & roles by design)",
+  parity: "Guilds + channels (~10.8M) + roles (~10.1M) + overwrites enabled on every client",
 };
 
 const METRICS: Record<
@@ -83,13 +120,15 @@ const METRICS: Record<
   cpu: {
     label: "CPU",
     unit: "percent",
-    description: "Aggregate CPU usage across 12 pinned hardware threads (100% = 1 full thread); steady state is near-idle, boot shows peak load",
+    description:
+      "Aggregate CPU across 12 pinned hardware threads (100% = 1 full thread); steady state is near-idle, boot shows peak load",
     summaryLabel: "Steady-state median",
   },
   lagP99: {
     label: "Lag p99",
     unit: "ms",
-    description: "Mean p99 event-loop delay across 36 workers via node:perf_hooks (steady state rests at the profiler idle floor; boot shows peak load)",
+    description:
+      "Mean p99 event-loop delay across 36 workers via node:perf_hooks (steady state rests at the profiler idle floor; boot shows peak load)",
     summaryLabel: "Steady-state median",
   },
 };
@@ -100,22 +139,20 @@ const METRIC_LABELS = Object.fromEntries(
 
 const BENCH_SOURCE = "https://github.com/tiramisulabs/benchmark";
 
-const RUN = [
-  ["Hardware", "Hetzner AX baremetal · AMD Ryzen 7 PRO 8700GE (8c/16t), 64 GB RAM, Ubuntu 24.04"],
-  ["Workload", "288 shards (36 workers × 8) · 281,374 guilds · 349,040 events (8.56 GB uncompressed, base-2) · intents 53608191"],
-  [
-    "Method",
-    "Deterministic Go gateway record & replay · 18-wave boot (max_concurrency 16) + 10 min steady-state · compress: none (omits zlib/zstd inflate overhead) · 0 REST calls, 0 reconnects · replayer pinned to cores 0–3, library to 4–15",
-  ],
-  [
-    "Cache",
-    "Guilds only across all clients — discord.js cannot disable channels (~10.8M) or roles (~10.1M) cache; Seyfert reads raw guild entries via MemoryAdapter instead of hydrating class instances; Eris trims guild sub-caches on guildCreate",
-  ],
-  [
-    "Versions",
-    ["Seyfert 6.0.0", "discord.js 14.28.1", "Eris 0.18.0", "Oceanic 1.15.0", "Detritus 0.16.3"],
-  ],
-  ["Runtimes", ["Node.js 22.23.5", "Bun 1.4.5"]],
+// Compact 3-row header summary so the interactive chart lands above the fold.
+const COMPACT_RUN = [
+  ["Workload", "288 shards (36 workers × 8) · 281,374 guilds · 349,040 events (8.56 GB)"],
+  ["Replay", "Deterministic Go gateway · 18-wave boot (95s) + 10m steady · Node 22.23 & Bun 1.4.5"],
+  ["Versions", ["Seyfert 6.0.0", "Detritus 0.16.3", "Eris 0.18.0", "Oceanic 1.15.0", "discord.js 14.28.1"]],
+] as const;
+
+const METHODOLOGY_DETAILS = [
+  ["Hardware", "Hetzner AX baremetal · AMD Ryzen 7 PRO 8700GE (8c/16t), 64 GB RAM, Ubuntu 24.04.5 LTS"],
+  ["Isolation", "Go mock gateway pinned to cores 0–3; 36 client workers pinned to cores 4–15; 100% identical byte stream"],
+  ["Intents & wire", "Intents 53608191 (all standard + GUILD_MEMBERS + MESSAGE_CONTENT) · compress: none (omits zlib/zstd inflate overhead)"],
+  ["Minimal profile", "Guilds only across Seyfert, Detritus, Eris (trims sub-caches on guildCreate), and Oceanic; discord.js cannot disable channels (~10.8M) or roles (~10.1M)"],
+  ["Same cache profile", "Guilds + channels + roles + permission overwrites enabled identically on all five libraries; Seyfert reads raw entries from MemoryAdapter"],
+  ["Scope & units", "Base-2 memory units (1 GB = 1024 MB) · 14m replay (95s boot + 10m steady), 0 REST calls, 0 disconnects/resumes"],
 ] as const;
 
 function SegmentControl<T extends string>({
@@ -130,8 +167,8 @@ function SegmentControl<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="font-mono text-[10px] tracking-[0.18em] text-[var(--text-dim)] uppercase">
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase">
         {label}
       </legend>
       <div className="flex flex-wrap gap-1 rounded-lg border border-white/10 bg-[var(--space-void)]/60 p-1">
@@ -144,7 +181,7 @@ function SegmentControl<T extends string>({
               aria-pressed={active}
               onClick={() => onChange(key as T)}
               className={cn(
-                "min-h-9 rounded-md px-3 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-indigo)]",
+                "min-h-8 rounded-md px-2.5 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-indigo)]",
                 active
                   ? "bg-white/12 text-[var(--text-bright)]"
                   : "text-[var(--text-dim)] hover:text-[var(--text-bright)]",
@@ -162,41 +199,51 @@ function SegmentControl<T extends string>({
 export default function Page() {
   const [metric, setMetric] = useState<MetricKey>("pss");
   const [runtime, setRuntime] = useState<RuntimeKey>("node");
-  const [runtimeData, setRuntimeData] = useState<RuntimeData>(INITIAL_NODE_DATA);
-  const [loadedRuntime, setLoadedRuntime] = useState<RuntimeKey>("node");
+  const [cacheProfile, setCacheProfile] = useState<CacheProfileKey>("minimal");
+  const [runtimeData, setRuntimeData] = useState<RuntimeData>(INITIAL_NODE_MINIMAL);
+  const [loadedKey, setLoadedKey] = useState<`${RuntimeKey}:${CacheProfileKey}`>("node:minimal");
   const [isLoading, setIsLoading] = useState(false);
   const [selectedLibraries, setSelectedLibraries] = useState<LibraryKey[]>(ALL_LIBRARIES);
   const [focusKey, setFocusKey] = useState<LibraryKey | null>(null);
 
   useEffect(() => {
-    if (runtime === "node") {
-      setRuntimeData(INITIAL_NODE_DATA);
-      setLoadedRuntime("node");
+    const targetKey: `${RuntimeKey}:${CacheProfileKey}` = `${runtime}:${cacheProfile}`;
+    if (targetKey === "node:minimal") {
+      setRuntimeData(INITIAL_NODE_MINIMAL);
+      setLoadedKey("node:minimal");
       setIsLoading(false);
       return;
     }
 
     let cancelled = false;
-    const loadBun = async () => {
+    const loadDataset = async () => {
       setIsLoading(true);
       const entries = await Promise.all(
-        Object.entries(BUN_LOADERS).map(async ([key, loader]) => [
+        Object.entries(DATASET_LOADERS[targetKey]).map(async ([key, loader]) => [
           key,
           (await loader()).default as Bench288Dataset,
         ]),
       );
       if (!cancelled) {
         setRuntimeData(Object.fromEntries(entries) as RuntimeData);
-        setLoadedRuntime("bun");
+        setLoadedKey(targetKey);
         setIsLoading(false);
       }
     };
 
-    void loadBun();
+    void loadDataset();
     return () => {
       cancelled = true;
     };
-  }, [runtime]);
+  }, [runtime, cacheProfile]);
+
+  // Re-enable all 5 series when switching to Same cache so nothing stays hidden from a Minimal zoom.
+  const handleCacheProfileChange = (next: CacheProfileKey) => {
+    setCacheProfile(next);
+    if (next === "parity") {
+      setSelectedLibraries(ALL_LIBRARIES);
+    }
+  };
 
   const chartData = useMemo(() => {
     const baseTimes = runtimeData.seyfert.timeSec;
@@ -216,7 +263,12 @@ export default function Page() {
     const entries = ALL_LIBRARIES.map((key) => ({
       key,
       value: runtimeData[key].steadyMedian[metric],
-      bootPeak: metric === "cpu" ? runtimeData[key].bootPeak.cpu : metric === "lagP99" ? runtimeData[key].bootPeak.lagP99 : null,
+      bootPeak:
+        metric === "cpu"
+          ? runtimeData[key].bootPeak.cpu
+          : metric === "lagP99"
+            ? runtimeData[key].bootPeak.lagP99
+            : null,
     }));
     const seyfert = entries.find((entry) => entry.key === "seyfert")!.value;
     return entries
@@ -265,6 +317,7 @@ export default function Page() {
     });
   };
 
+  const [loadedRuntime, loadedProfile] = loadedKey.split(":") as [RuntimeKey, CacheProfileKey];
   const discordSelected = selectedLibraries.includes("discord_js");
   const isZoomedWithoutDiscord =
     !discordSelected && selectedLibraries.length === ALL_LIBRARIES.length - 1;
@@ -286,36 +339,35 @@ export default function Page() {
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_72%_18%,rgba(129,140,248,0.09),transparent_34%)]" />
       <div className="pointer-events-none absolute inset-0 opacity-30 [background-image:radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:linear-gradient(to_bottom,black,transparent_72%)]" />
 
-      <div className="relative mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
-        <section className="grid gap-10 lg:grid-cols-12 lg:gap-x-16">
-          <div className="flex flex-col gap-6 lg:col-span-5">
-            <h1 className="max-w-[13ch] text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.025em] sm:text-5xl">
+      <div className="relative mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+        <section className="grid items-end gap-6 lg:grid-cols-12 lg:gap-x-12">
+          <div className="flex flex-col gap-3 lg:col-span-5">
+            <h1 className="text-balance text-3xl font-semibold leading-[1.06] tracking-[-0.025em] sm:text-4xl">
               Memory at <span className="text-[var(--brand-indigo)]">288-shard scale</span>
             </h1>
-            <p className="max-w-[48ch] text-[15px] leading-relaxed text-[var(--text-dim)]">
-              Five Discord clients replaying the exact same 281,374-guild production capture across 36 workers.
-              Zero rate-limit noise, zero drift — every library receives the same 349,040 events in the same order.
+            <p className="max-w-[46ch] text-sm leading-relaxed text-[var(--text-dim)]">
+              Five Discord clients replaying the same 281,374-guild production capture across 36 workers.
             </p>
             <Link
               href={BENCH_SOURCE}
-              className="flex min-h-11 w-fit items-center gap-2 font-mono text-[10px] tracking-[0.18em] text-[var(--text-dim)] transition-colors hover:text-[var(--text-bright)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)]"
+              className="flex min-h-9 w-fit items-center gap-2 font-mono text-[10px] tracking-[0.18em] text-[var(--text-dim)] transition-colors hover:text-[var(--text-bright)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)]"
             >
               <HugeiconsIcon icon={Github01Icon} className="size-4" />
               BENCHMARK SOURCE ↗
             </Link>
           </div>
 
-          <div className="lg:col-span-7 lg:col-start-6 lg:pt-4">
+          <div className="lg:col-span-7 lg:col-start-6">
             <dl className="border-t border-white/10">
-              {RUN.map(([term, value]) => (
+              {COMPACT_RUN.map(([term, value]) => (
                 <div
                   key={term}
-                  className="grid grid-cols-[5.5rem_1fr] items-baseline gap-3 border-b border-white/10 py-3.5 sm:grid-cols-[7rem_1fr]"
+                  className="grid grid-cols-[5rem_1fr] items-baseline gap-3 border-b border-white/10 py-2 sm:grid-cols-[5.5rem_1fr]"
                 >
-                  <dt className="font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase">
+                  <dt className="font-mono text-[10px] tracking-[0.14em] text-[var(--text-dim)] uppercase">
                     {term}
                   </dt>
-                  <dd className="text-sm font-medium text-[var(--text-bright)]">
+                  <dd className="text-xs font-medium text-[var(--text-bright)] sm:text-[13px]">
                     {typeof value === "string"
                       ? value
                       : value.map((item, index) => (
@@ -331,37 +383,50 @@ export default function Page() {
           </div>
         </section>
 
-        <section className="relative mt-14 overflow-hidden rounded-xl border border-white/10 bg-[var(--space-deep)]/80 backdrop-blur-sm sm:mt-20">
-          <div className="flex flex-col gap-6 border-b border-white/10 px-4 py-5 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <h2 className="text-xl font-semibold tracking-[-0.015em]">
+        <section className="relative mt-7 overflow-hidden rounded-xl border border-white/10 bg-[var(--space-deep)]/80 backdrop-blur-sm sm:mt-8">
+          <div className="flex flex-col gap-5 border-b border-white/10 px-4 py-4 sm:px-6 xl:flex-row xl:items-end xl:justify-between">
+            <div className="min-w-0">
+              <h2 className="text-lg font-semibold tracking-[-0.015em] sm:text-xl">
                 {activeMetric.label} over time
               </h2>
-              <p className="mt-1 text-xs text-[var(--text-dim)]">{activeMetric.description}</p>
+              <p className="mt-1 text-xs text-[var(--text-dim)]">
+                {activeMetric.description}
+              </p>
+              <p className="mt-0.5 font-mono text-[10px] text-[var(--text-dim)]">
+                Cache: {CACHE_DESCRIPTIONS[cacheProfile]}
+              </p>
             </div>
 
-            <div className="flex flex-col gap-4 sm:flex-row">
+            <div className="flex flex-wrap gap-3">
               <SegmentControl label="Runtime" value={runtime} options={RUNTIMES} onChange={setRuntime} />
+              <SegmentControl
+                label="Cache"
+                value={cacheProfile}
+                options={CACHE_PROFILES}
+                onChange={handleCacheProfileChange}
+              />
               <SegmentControl label="Metric" value={metric} options={METRIC_LABELS} onChange={setMetric} />
             </div>
           </div>
 
-          <div className="border-b border-white/8 px-4 py-4 sm:px-6">
+          <div className="border-b border-white/8 px-4 py-3.5 sm:px-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase">
-                {activeMetric.summaryLabel} · {RUNTIMES[loadedRuntime]} · {activeMetric.label} · click any library to rescale
+              <p className="font-mono text-[10px] tracking-[0.14em] text-[var(--text-dim)] uppercase">
+                {activeMetric.summaryLabel} · {RUNTIMES[loadedRuntime]} · {CACHE_PROFILES[loadedProfile]} · {activeMetric.label} · click to toggle
               </p>
-              <button
-                type="button"
-                onClick={toggleZoomWithoutDiscord}
-                className="min-h-8 rounded-md border border-white/10 bg-[var(--space-void)]/60 px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] text-[var(--brand-indigo)] uppercase transition-colors hover:border-[var(--brand-indigo)]/50 hover:bg-[var(--brand-indigo)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-indigo)]"
-              >
-                {isZoomedWithoutDiscord ? "Show all 5" : "Hide discord.js to zoom"}
-              </button>
+              {cacheProfile === "minimal" && (
+                <button
+                  type="button"
+                  onClick={toggleZoomWithoutDiscord}
+                  className="min-h-8 rounded-md border border-white/10 bg-[var(--space-void)]/60 px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] text-[var(--brand-indigo)] uppercase transition-colors hover:border-[var(--brand-indigo)]/50 hover:bg-[var(--brand-indigo)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-indigo)]"
+                >
+                  {isZoomedWithoutDiscord ? "Show all 5" : "Hide discord.js to zoom"}
+                </button>
+              )}
             </div>
 
             <div
-              className="mt-3 grid grid-cols-2 divide-x divide-y divide-white/8 overflow-hidden rounded-lg border border-white/10 sm:grid-cols-5 sm:divide-y-0"
+              className="mt-2.5 grid grid-cols-2 divide-x divide-y divide-white/8 overflow-hidden rounded-lg border border-white/10 sm:grid-cols-5 sm:divide-y-0"
               aria-label="Libraries in the chart"
             >
               {medians.map(({ key, value, bootPeak, ratio }) => {
@@ -382,7 +447,7 @@ export default function Page() {
                     onFocus={() => active && setFocusKey(key)}
                     onBlur={() => setFocusKey(null)}
                     className={cn(
-                      "flex flex-col items-start gap-1 px-3 py-3 text-left transition-[opacity,background-color] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand-indigo)] first:col-span-2 sm:first:col-span-1",
+                      "flex flex-col items-start gap-1 px-3 py-2.5 text-left transition-[opacity,background-color] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand-indigo)] first:col-span-2 sm:first:col-span-1",
                       isSeyfert
                         ? "bg-[var(--brand-indigo)]/[0.08] hover:bg-[var(--brand-indigo)]/[0.12]"
                         : "bg-[var(--space-void)]/40 hover:bg-white/[0.04]",
@@ -414,7 +479,7 @@ export default function Page() {
             </div>
           </div>
 
-          <div className="relative h-[340px] px-2 pt-7 pb-4 sm:h-[480px] sm:px-5" aria-busy={isLoading}>
+          <div className="relative h-[340px] px-2 pt-7 pb-4 sm:h-[460px] sm:px-5" aria-busy={isLoading}>
             {isLoading && (
               <div className="absolute inset-0 z-20 grid place-items-center bg-[var(--space-deep)]/70 backdrop-blur-sm">
                 <div className="flex items-center gap-3 font-mono text-[10px] tracking-[0.18em] text-[var(--text-dim)] uppercase">
@@ -431,21 +496,21 @@ export default function Page() {
               focusKey={focusKey}
               markerTime={bootSec}
               markerLabel={`Steady state · ${formatElapsedSec(bootSec)}`}
-              ariaLabel={`${activeMetric.label} across 288 shards over time on ${RUNTIMES[loadedRuntime]}. Full values follow in the table.`}
+              ariaLabel={`${activeMetric.label} across 288 shards (${CACHE_PROFILES[loadedProfile]}) over time on ${RUNTIMES[loadedRuntime]}. Full values follow in the table.`}
             />
           </div>
 
           <div className="border-t border-white/10 px-4 py-5 sm:px-6">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase">
-                Boot vs steady-state breakdown · {RUNTIMES[loadedRuntime]} · 288 shards (36 workers × 8)
+                Boot vs steady-state · {RUNTIMES[loadedRuntime]} · {CACHE_PROFILES[loadedProfile]}
               </p>
               <p className="font-mono text-[10px] tracking-[0.12em] text-[var(--text-dim)] uppercase">
                 281,374 guilds · 0 crashes · 0 resumes
               </p>
             </div>
 
-            <div className="relative mt-4">
+            <div className="relative mt-3">
               <div className="overflow-x-auto pb-1">
                 <table className="w-full min-w-[680px] border-collapse text-left font-mono text-xs tabular-nums">
                   <thead>
@@ -518,6 +583,28 @@ export default function Page() {
                 </table>
               </div>
             </div>
+
+            <details className="group mt-5 border-t border-white/8 pt-4">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase transition-colors hover:text-[var(--text-bright)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)] [&::-webkit-details-marker]:hidden">
+                <span>Methodology &amp; caveats</span>
+                <span aria-hidden className="inline-block transition-transform group-open:rotate-180">
+                  ▾
+                </span>
+              </summary>
+              <dl className="mt-3 border-t border-white/8">
+                {METHODOLOGY_DETAILS.map(([term, value]) => (
+                  <div
+                    key={term}
+                    className="grid grid-cols-[6.5rem_1fr] items-baseline gap-3 border-b border-white/8 py-2.5 sm:grid-cols-[9rem_1fr]"
+                  >
+                    <dt className="font-mono text-[10px] tracking-[0.14em] text-[var(--text-dim)] uppercase">
+                      {term}
+                    </dt>
+                    <dd className="text-xs leading-relaxed text-[var(--text-dim)]">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
           </div>
         </section>
       </div>

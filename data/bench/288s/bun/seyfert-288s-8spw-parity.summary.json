@@ -1,0 +1,58 @@
+{
+  "library": "seyfert",
+  "cacheProfile": "parity",
+  "runtime": "bun",
+  "execPath": "/root/.bun/bin/bun",
+  "totalShards": 288,
+  "shardsPerWorker": 8,
+  "workerCount": 36,
+  "waveSize": 2,
+  "waveIntervalMs": 5000,
+  "intents": 53608191,
+  "reason": "duration_complete",
+  "elapsedMs": 840316,
+  "bootTimeMs": 95267,
+  "allFinishedAtMs": 840315,
+  "crashedWorkers": 0,
+  "maxGuildsCached": 281374,
+  "boot": {
+    "peakPssBytes": 27319072768,
+    "peakRssBytes": 28906393600,
+    "peakCpuPct": 191.9,
+    "maxElLagP99Ms": 12.24
+  },
+  "steady": {
+    "samples": 150,
+    "avgPssBytes": 27239749359,
+    "p95PssBytes": 27258051584,
+    "finalPssBytes": 27234796544,
+    "avgRssBytes": 28830230118,
+    "avgHeapUsedBytes": 18271194099,
+    "avgCpuPct": 25.4,
+    "avgElLagP99Ms": 0.81
+  },
+  "overall": {
+    "peakPssBytes": 27319072768,
+    "peakRssBytes": 28906393600,
+    "peakHeapUsedBytes": 18340774318,
+    "peakCpuPct": 191.9,
+    "maxElLagP99Ms": 12.24
+  },
+  "replayer": {
+    "uptime_ms": 840331,
+    "connected_shards": 288,
+    "identified_total": 288,
+    "burst_done_shards": 288,
+    "finished_shards": 288,
+    "events_sent": 349040,
+    "bytes_sent": 9192254638,
+    "resumes_total": 0,
+    "invalid_sessions": 0,
+    "zombie_timeouts": 0,
+    "unexpected_rest": 0,
+    "op8_requests": 0,
+    "compress_modes": {
+      "none": 288
+    }
+  }
+}

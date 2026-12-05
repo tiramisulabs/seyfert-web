@@ -3,6 +3,7 @@
   "name": "discord.js",
   "version": "14.28.1",
   "runtime": "node",
+  "cacheProfile": "minimal",
   "bootTimeSec": 95,
   "guildsCached": 281374,
   "eventsSent": 349040,

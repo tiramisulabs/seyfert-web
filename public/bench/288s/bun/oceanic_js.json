@@ -3,6 +3,7 @@
   "name": "Oceanic",
   "version": "1.15.0",
   "runtime": "bun",
+  "cacheProfile": "minimal",
   "bootTimeSec": 95,
   "guildsCached": 281374,
   "eventsSent": 349040,

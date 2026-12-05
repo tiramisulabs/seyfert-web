@@ -3,6 +3,7 @@
   "name": "Detritus",
   "version": "0.16.3",
   "runtime": "node",
+  "cacheProfile": "minimal",
   "bootTimeSec": 95,
   "guildsCached": 281374,
   "eventsSent": 349040,
