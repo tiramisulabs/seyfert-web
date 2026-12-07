@@ -80,6 +80,11 @@ const config = {
         permanent: true,
       },
       {
+        source: "/docs/recipes/eslint",
+        destination: "https://github.com/MARCROCK22/veslint",
+        permanent: true,
+      },
+      {
         source: "/guide/:slug*",
         destination: "/docs/:slug*",
         permanent: true,

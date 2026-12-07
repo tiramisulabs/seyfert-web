@@ -10,7 +10,6 @@
         "database",
         "logger",
         "hot-reload",
-        "eslint",
         "api-access",
         "guild-management",
         "music",

@@ -4,8 +4,8 @@ import { GeistSans } from "geist/font/sans";
 import ComponentsUpdate from "@/components/stage-demos/components-update";
 import { COUNT_SOURCE } from "@/components/stage-demos/components-update/source";
 import { SlipherMap, type MapPackage } from "@/components/docs/slipher-map";
-import { Cooldown, Http, Lint, Redis, Testing, Watch } from "@/components/stage-demos/slipher-bento";
-import { ECHO_TEST_SOURCE, PING_SOURCE, UNDECLARED_SOURCE } from "@/components/stage-demos/slipher-bento/source";
+import { Cooldown, Http, Redis, Testing, Watch } from "@/components/stage-demos/slipher-bento";
+import { ECHO_TEST_SOURCE, PING_SOURCE } from "@/components/stage-demos/slipher-bento/source";
 import { CacheIntegrityTile } from "@/components/stage-demos/slipher-bento/tiles/cache-integrity";
 import { ChartjsTile } from "@/components/stage-demos/slipher-bento/tiles/chartjs";
 import { CHART_SOURCE } from "@/components/stage-demos/slipher-bento/tiles/chartjs.source";
@@ -90,11 +90,10 @@ const MAP_PACKAGES: MapPackage[] = [
     { name: "@slipher/cache-integrity", kind: "Plugin", zone: "cache", tile: "cache-integrity", line: "Reuse recently written values while isolating stale persistent relationships.", install: "pnpm add @slipher/cache-integrity", href: "/docs/plugins/official/cache-integrity" },
     { name: "@slipher/testing", kind: "Utility", zone: "dev", tile: "testing", line: "Test fixtures and helpers for Seyfert apps.", install: "pnpm add -D @slipher/testing", href: "/docs/testing" },
     { name: "@slipher/watcher", kind: "Utility", zone: "dev", tile: "watcher", line: "Hot-reload for development.", install: "pnpm add -D @slipher/watcher", href: "/docs/recipes/hot-reload" },
-    { name: "@slipher/eslint-plugin", kind: "Utility", zone: "dev", tile: "eslint", line: "Type-aware ESLint rules for Seyfert mistakes that would fail at runtime.", install: "pnpm add -D @slipher/eslint-plugin", href: "/docs/recipes/eslint" },
 ];
 
 export async function SlipherMapDemo() {
-    const [lint, test, ping, chart] = await Promise.all([stageTokens(UNDECLARED_SOURCE), stageTokens(ECHO_TEST_SOURCE), stageTokens(PING_SOURCE), stageTokens(CHART_SOURCE)]);
+    const [test, ping, chart] = await Promise.all([stageTokens(ECHO_TEST_SOURCE), stageTokens(PING_SOURCE), stageTokens(CHART_SOURCE)]);
     const tiles: Record<string, ReactNode> = {
         http: <Http wideHeight={280} />,
         webhooks: <WebhooksTile />,
@@ -112,7 +111,6 @@ export async function SlipherMapDemo() {
         "cache-integrity": <CacheIntegrityTile />,
         testing: <Testing code={test} />,
         watcher: <Watch code={ping} />,
-        eslint: <Lint code={lint} />,
     };
     return <SlipherMap className={`${GeistSans.variable} ${GeistMono.variable}`} packages={MAP_PACKAGES} tiles={tiles} />;
 }
