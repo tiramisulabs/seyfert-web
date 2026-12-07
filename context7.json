@@ -1,0 +1,13 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Seyfert",
+  "description": "TypeScript framework for Discord bots on Node.js and Bun: typed application and prefix commands, components, a configurable cache, sharding across workers and a typed plugin runtime.",
+  "folders": ["content/docs"],
+  "rules": [
+    "Seyfert 6 runs on Node.js and Bun. Deno is not supported since Seyfert 6.",
+    "Configure the bot in seyfert.config.mjs with config.bot(...) for gateway bots or config.http(...) for HTTP interaction bots.",
+    "Register the bot's types in one `declare module 'seyfert'` block, for example `interface SeyfertRegistry { client: ParseClient<Client<true>> }`, as shown in the 'Understanding declare module' guide.",
+    "Declare slash command options with @Options({...}) and the create*Option helpers, then read them from ctx.options. Their types are inferred from the declaration, so do not cast them.",
+    "Release posts on seyfert.dev/blog describe older majors; prefer the guides for current APIs and the 'Migrating from v5 to v6' guide for upgrades."
+  ]
+}

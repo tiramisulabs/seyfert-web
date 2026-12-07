@@ -1,11 +1,28 @@
 import { defineDocs, defineConfig, defineCollections, frontmatterSchema } from 'fumadocs-mdx/config';
 import { transformerTwoslash } from 'fumadocs-twoslash';
-import { rehypeCodeDefaultOptions, remarkMdxMermaid } from 'fumadocs-core/mdx-plugins';
+import { rehypeCodeDefaultOptions, remarkMdxMermaid, type LLMsOptions } from 'fumadocs-core/mdx-plugins';
 import { z } from 'zod';
 import dacezuTheme from './dacezu.json';
 import { ThemeRegistrationAny } from 'shiki/types';
+import { isTwoslashMeta, toPlainCodeFence } from './lib/llms/twoslash';
+
+// Plain-Markdown export of each page for llms.txt and `.md` routes. Twoslash
+// blocks are emitted as the code a reader sees, without directives or cuts.
+const llmsMarkdown: LLMsOptions = {
+  headingIds: false,
+  stringify(node) {
+    if (node.type !== 'code' || !isTwoslashMeta(node.meta)) return undefined;
+    return toPlainCodeFence(node.lang, node.meta, node.value);
+  },
+};
+
+const llmsPostprocess = { includeProcessedMarkdown: llmsMarkdown };
+
 export const guide = defineDocs({
   dir: 'content/docs',
+  docs: {
+    postprocess: llmsPostprocess,
+  },
 });
 
 export const blog = defineCollections({
@@ -14,6 +31,7 @@ export const blog = defineCollections({
   schema: frontmatterSchema.extend({
     date: z.date(),
   }),
+  postprocess: llmsPostprocess,
 });
 
 export default defineConfig({

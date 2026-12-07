@@ -29,6 +29,19 @@ const config = {
   turbopack: {
     root: join(import.meta.dirname),
   },
+  async rewrites() {
+    // `/docs/<page>.md` and `/blog/<post>.md` serve the page as plain Markdown.
+    return ["md", "mdx"].flatMap((extension) => [
+      {
+        source: `/docs/:path*.${extension}`,
+        destination: "/llms.mdx/docs/:path*",
+      },
+      {
+        source: `/blog/:path*.${extension}`,
+        destination: "/llms.mdx/blog/:path*",
+      },
+    ]);
+  },
   async redirects() {
     const learn = ["getting-started", "commands", "components", "i18n", "tips"];
     const building = [
