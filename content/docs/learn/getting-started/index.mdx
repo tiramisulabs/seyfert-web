@@ -30,4 +30,13 @@ npm add -D typescript @types/node
 
 ## Why Seyfert over others?
 
-Only the real pros use Seyfert—don’t you want to be one of them?
+Seyfert is a library and a framework in one package. The REST client, gateway and cache come with the command handler, middlewares, components, i18n and plugins, so a bot needs no second framework on top. Here is what that buys you compared to the other JavaScript and TypeScript libraries:
+
+- **Typed command options.** `ctx.options` is inferred from the options you declare: a required string arrives as `string`, an optional one as `string | undefined`, and a misspelled name is a compile error. Libraries that read options through getters such as `getString(name, required)` leave the type to a flag you pass by hand and never check the name. See [Command Options](/docs/learn/commands/options).
+- **A cache you control.** Each cache resource can be disabled, filtered or moved to Redis or your own adapter, and events still carry their gateway data when the related entities are not cached, so there are no partials to enable. In discord.js the guild, channel, role and permission-overwrite caches cannot be turned off. See [Cache](/docs/recipes/cache).
+- **Memory.** With the same caches enabled on every library, Seyfert held a 288-shard bot in less memory than discord.js, Oceanic, Eris and Detritus on both Node.js and Bun. The [benchmark](/benchmark) has the numbers and states what the run does and does not measure.
+- **Scaling without a rewrite.** One `Client` runs every shard of a small bot. `WorkerManager` spreads shards across threads or processes with a shared cache and rolling hot reloads, and `@slipher/scaler` spreads workers across hosts. See [Scaling](/docs/learn/scaling).
+- **No runtime dependencies.** Installing `seyfert` installs nothing else.
+- **Gateway or HTTP.** The same commands and components run on a gateway bot or on `HttpClient`, which answers interactions over HTTP, including on [Cloudflare Workers](/docs/recipes/cloudflare-workers).
+- **Official plugins.** Voice with DAVE, playback, scheduling, queues, cooldowns and OpenTelemetry come as [`@slipher/*` plugins](/docs/plugins/official) that plug into the client and its types.
+- **Testable bots.** [`@slipher/testing`](/docs/testing) runs your commands, components and events in-process against a mock bot, without a token or a gateway connection.
