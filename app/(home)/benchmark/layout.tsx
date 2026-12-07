@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 
 // the page is a client component, so its metadata lives here
 export const metadata: Metadata = {
-    title: "Memory benchmark | Seyfert",
-    description: "Seyfert, discord.js, Eris, Oceanic and Detritus under the same gateway workload for twelve hours, on Node.js, Deno and Bun.",
+    title: "288-Shard Benchmark | Seyfert",
+    description:
+        "Seyfert 6.1, Detritus, Eris, Oceanic, and discord.js replaying the same 288-shard, 281,374-guild production capture across 36 workers on Node.js 22 and Bun 1.4.",
     alternates: { canonical: "/benchmark" },
 };
 

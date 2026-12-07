@@ -22,11 +22,11 @@ import DiscordEcho from "@/components/stage-demos/discord-echo";
 import LockscreenWink, { type Bot as WinkBot } from "@/components/stage-demos/lockscreen-wink";
 import { CopyButton } from "@/components/home/galaxy/copy-button";
 import { cn } from "@/lib/utils";
-import { medianMb } from "@/lib/benchmark";
+import { formatElapsedSec, formatMemoryMb } from "@/lib/benchmark";
 import { CAP, NUCLEUS, STROKE, WORD_MASK_URL, WORD_PATH, WORD_W } from "./wordmark";
 import { REVEAL_SEEN_KEY } from "./seen";
-import seyfertMemory from "@/public/bench/node/meadianseyfert.json";
-import discordMemory from "@/public/bench/node/meadiandiscordjs.json";
+import seyfertMemory from "@/public/bench/288s/node/seyfert.json";
+import discordMemory from "@/public/bench/288s/node/discord_js.json";
 
 // THE REVEAL — a trailer-style preview. The page is a sequence of pinned
 // chapters; scroll is the playhead. It opens on the SEYFERT wordmark as a window
@@ -43,6 +43,11 @@ export type CodeLines = { c: string; k: string }[][];
 
 const mono = GeistMono.className;
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const SEYFERT_PSS_MB = seyfertMemory.steadyMedian.pss;
+const DISCORD_PSS_MB = discordMemory.steadyMedian.pss;
+const SEYFERT_PSS_GB = SEYFERT_PSS_MB / 1024;
+const DISCORD_PSS_GB = DISCORD_PSS_MB / 1024;
+const PSS_CEILING_MB = 26 * 1024; // 26 GB ceiling over discord.js's 23.6 GB peak
 
 // prefers-reduced-motion that hydrates as "no" (what the server rendered) and
 // switches right after — motion's useReducedMotion reads the media query on
@@ -309,7 +314,7 @@ function OpeningStage({ p, still }: { p: MotionValue<number>; still: boolean }) 
                 {/* proof beside the promise, from the same measurements the
                     Memory chapter shows */}
                 <p className={cn(mono, "flex flex-col gap-1 text-[12px] leading-relaxed tracking-[0.02em] text-[var(--text-dim)] [text-shadow:0_1px_16px_rgba(0,0,0,0.95)]")}>
-                    <span>{(DISCORD_RSS / SEYFERT_RSS).toFixed(2)}× less memory than discord.js</span>
+                    <span>{(DISCORD_PSS_MB / SEYFERT_PSS_MB).toFixed(2)}× lighter than discord.js</span>
                     <span>Powering bots in production</span>
                 </p>
                 {/* always in the HTML, shown by global.css in the compact cut
@@ -494,18 +499,14 @@ function CeremonyStage({ p, djs, boot }: { p: MotionValue<number>; djs: CodeLine
 
 /* ── 3 · burn less ───────────────────────────────────────────────────── */
 
-const SEYFERT_RSS = medianMb(seyfertMemory.rss);
-const DISCORD_RSS = medianMb(discordMemory.rss);
-const RSS_CEILING = Math.ceil((DISCORD_RSS * 1.05) / 10) * 10;
-
 function Memory() {
     return <Pin height="210vh" label="Memory under load">{(p) => <MemoryStage p={p} />}</Pin>;
 }
 
 function MemoryStage({ p }: { p: MotionValue<number> }) {
     // one beat: the count and the trace below it share [SWEEP_FROM, SWEEP_TO]
-    const mb = useTransform(p, [SWEEP_FROM, SWEEP_TO], [DISCORD_RSS, SEYFERT_RSS], { clamp: true });
-    const mbText = useTransform(mb, (v) => String(Math.round(v)));
+    const gb = useTransform(p, [SWEEP_FROM, SWEEP_TO], [DISCORD_PSS_GB, SEYFERT_PSS_GB], { clamp: true });
+    const gbText = useTransform(gb, (v) => v.toFixed(2));
     const heat = useTransform(p, [0.45, SWEEP_TO], ["#fafafa", "#ffd9a0"]);
     // each label only names a real measurement: discord.js before the count
     // starts, seyfert once it lands — mid-scrub numbers belong to nobody
@@ -523,21 +524,21 @@ function MemoryStage({ p }: { p: MotionValue<number> }) {
                 ))}
             </svg>
 
-            <motion.span style={{ opacity: intro }} className={cn(mono, "relative h-4 w-full text-[12px] tracking-[0.04em] text-[var(--text-dim)]")}>
-                <motion.span style={{ opacity: nameOld }} className="absolute inset-x-0">discord.js · median memory</motion.span>
-                <motion.span style={{ opacity: nameNew }} className="absolute inset-x-0 text-[#ffd9a0]">Seyfert · median memory</motion.span>
+            <motion.span style={{ opacity: intro }} className={cn(mono, "relative grid w-full place-items-center text-[12px] tracking-[0.04em] text-[var(--text-dim)]")}>
+                <motion.span style={{ opacity: nameOld }} className="col-start-1 row-start-1">discord.js · 288 shards · median PSS</motion.span>
+                <motion.span style={{ opacity: nameNew }} className="col-start-1 row-start-1 text-[#ffd9a0]">Seyfert · 288 shards · median PSS</motion.span>
             </motion.span>
 
             <motion.div style={{ opacity: intro, color: heat }} className="relative flex items-baseline font-semibold leading-none tracking-[-0.06em]">
-                <motion.span className="text-[clamp(96px,min(24vw,30vh),340px)] tabular-nums">{mbText}</motion.span>
-                <span className="ml-3 text-[clamp(28px,4vw,56px)] tracking-[-0.02em]">MB</span>
+                <motion.span className="text-[clamp(80px,min(20vw,28vh),320px)] tabular-nums">{gbText}</motion.span>
+                <span className="ml-3 text-[clamp(24px,3.8vw,54px)] tracking-[-0.02em]">GB</span>
             </motion.div>
 
             <MemoryTrace p={p} />
 
             <motion.div style={{ opacity: tail }} className="relative flex flex-col items-center gap-3">
                 <p className="text-balance text-[clamp(20px,2.4vw,30px)] font-medium tracking-[-0.01em]">
-                    {(DISCORD_RSS / SEYFERT_RSS).toFixed(2)}× lighter under the same gateway load
+                    {(DISCORD_PSS_MB / SEYFERT_PSS_MB).toFixed(2)}× lighter across 281,374 guilds
                 </p>
                 <Link href="/benchmark" className={cn(mono, "inline-flex min-h-11 items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current text-[12px] tracking-[0.02em] text-[var(--text-dim)] underline-offset-4 hover:text-[var(--text-bright)] hover:underline")}>
                     Full measurements
@@ -548,32 +549,24 @@ function MemoryStage({ p }: { p: MotionValue<number> }) {
     );
 }
 
-// The medians hold for the whole run. Both RSS series from the same twelve
-// hours (Node.js, one 30-minute average per point, as /benchmark plots them):
-// discord.js is on the plot before the count starts, and as the median
-// counts down the scroll carries a hairline across the run, drawing Seyfert's
-// line behind it. One beat, so the chapter stays as short as the bar it
-// replaced. The readout is always the sample nearest the hairline, never a
-// value in between, so every figure on screen was measured. The still cut
-// rests on the last sample.
+// Both PSS series from the same 288-shard capture (Node.js 22, 36 workers × 8,
+// 10s averaged buckets from boot through 10m steady-state, as /benchmark plots).
 const SWEEP_FROM = 0.2;
 const SWEEP_TO = 0.72;
-const SEYFERT_TRACE = seyfertMemory.rss;
-const DISCORD_TRACE = discordMemory.rss;
-const TRACE_LAST = SEYFERT_TRACE.length - 1;
+const SEYFERT_TRACE = seyfertMemory.pss;
+const DISCORD_TRACE = discordMemory.pss;
+const TRACE_TIMES = seyfertMemory.timeSec;
+const TRACE_LAST = Math.max(1, SEYFERT_TRACE.length - 1);
 const TRACE_W = 1000;
 const TRACE_H = 160;
-const traceY = (mb: number) => TRACE_H - (mb / RSS_CEILING) * TRACE_H;
+const traceY = (mb: number) => Math.max(0, Math.min(TRACE_H, TRACE_H - (mb / PSS_CEILING_MB) * TRACE_H));
 const tracePath = (series: readonly number[]) =>
     series.map((v, i) => `${i ? "L" : "M"}${((i / TRACE_LAST) * TRACE_W).toFixed(1)} ${traceY(v).toFixed(1)}`).join(" ");
-// a sample's time from the start of the run, as /benchmark labels it
-const traceClock = (i: number) => {
-    const minutes = i * 30;
-    return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-};
+const traceClock = (i: number) => formatElapsedSec(TRACE_TIMES[i] ?? 0);
 // the line's height at a fraction of the run, between its two samples, so
 // the dots ride the drawn segments exactly
 const traceAt = (series: readonly number[], f: number) => {
+    if (series.length < 2) return series[0] ?? 0;
     const x = f * TRACE_LAST;
     const i = Math.min(TRACE_LAST - 1, Math.floor(x));
     return series[i] + (series[i + 1] - series[i]) * (x - i);
@@ -593,15 +586,15 @@ function MemoryTrace({ p }: { p: MotionValue<number> }) {
     const topNew = useTransform(f, (v) => `${(traceY(traceAt(SEYFERT_TRACE, v)) / TRACE_H) * 100}%`);
     const near = useTransform(f, (v) => Math.round(v * TRACE_LAST));
     const when = useTransform(near, (i) => `At ${traceClock(i)}`);
-    const oldMb = useTransform(near, (i) => `${Math.round(DISCORD_TRACE[i])} MB`);
-    const newMb = useTransform(near, (i) => `${Math.round(SEYFERT_TRACE[i])} MB`);
+    const oldMem = useTransform(near, (i) => formatMemoryMb(DISCORD_TRACE[i] ?? 0));
+    const newMem = useTransform(near, (i) => formatMemoryMb(SEYFERT_TRACE[i] ?? 0));
     const shown = useTransform(p, [0.08, 0.15], [0, 1]);
     const line = "absolute inset-0 h-full w-full overflow-visible";
     return (
-        <motion.div style={{ opacity: shown }} className="relative flex w-full max-w-3xl flex-col gap-3">
+        <motion.div style={{ opacity: shown }} className="relative flex w-full max-w-3xl flex-col gap-3 px-2">
             <div className="relative h-[clamp(96px,16vh,170px)]">
                 <svg aria-hidden viewBox={`0 0 ${TRACE_W} ${TRACE_H}`} preserveAspectRatio="none" className={line}>
-                    {[100, 200].map((g) => (
+                    {[10 * 1024, 20 * 1024].map((g) => (
                         <line key={g} x1={0} x2={TRACE_W} y1={traceY(g)} y2={traceY(g)} stroke="#fff" strokeOpacity={0.07} strokeDasharray="2 6" vectorEffect="non-scaling-stroke" />
                     ))}
                     <line x1={0} x2={TRACE_W} y1={TRACE_H} y2={TRACE_H} stroke="#fff" strokeOpacity={0.12} vectorEffect="non-scaling-stroke" />
@@ -612,24 +605,23 @@ function MemoryTrace({ p }: { p: MotionValue<number> }) {
                 <motion.svg aria-hidden viewBox={`0 0 ${TRACE_W} ${TRACE_H}`} preserveAspectRatio="none" style={{ clipPath: clipNew }} className={line}>
                     <path d={tracePath(SEYFERT_TRACE)} fill="none" stroke="#ffd9a0" strokeWidth={2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
                 </motion.svg>
-                {/* both grid labels sit in the empty band between the lines */}
-                <span className={cn(mono, "absolute right-0 pt-1 text-[10px] tracking-[0.04em] text-white/35")} style={{ top: `${(traceY(200) / TRACE_H) * 100}%` }}>200 MB</span>
-                <span className={cn(mono, "absolute right-0 -translate-y-full pb-1 text-[10px] tracking-[0.04em] text-white/35")} style={{ top: `${(traceY(100) / TRACE_H) * 100}%` }}>100 MB</span>
+                <span aria-hidden className={cn(mono, "absolute right-0 pt-1 text-[10px] tracking-[0.04em] text-[var(--text-dim)]")} style={{ top: `${(traceY(20 * 1024) / TRACE_H) * 100}%` }}>20 GB</span>
+                <span aria-hidden className={cn(mono, "absolute right-0 -translate-y-full pb-1 text-[10px] tracking-[0.04em] text-[var(--text-dim)]")} style={{ top: `${(traceY(10 * 1024) / TRACE_H) * 100}%` }}>10 GB</span>
                 <motion.div aria-hidden style={{ left, opacity: scrub }} className="absolute inset-y-0 w-px -translate-x-1/2 bg-white/25" />
                 <motion.span aria-hidden style={{ left, top: topOld, opacity: scrub }} className="absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#a3a3a3]" />
                 <motion.span aria-hidden style={{ left, top: topNew, opacity: scrub }} className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ffd9a0] shadow-[0_0_0_3px_#05070d]" />
             </div>
-            <div className={cn(mono, "-mt-1 flex justify-between text-[10px] tracking-[0.04em] text-white/35")}>
-                <span>0h</span>
+            <div aria-hidden className={cn(mono, "flex justify-between text-[10px] tracking-[0.04em] text-[var(--text-dim)]")}>
+                <span>{traceClock(0)}</span>
                 <span>{traceClock(TRACE_LAST)}</span>
             </div>
-            <motion.div style={{ opacity: scrub }} className={cn(mono, "flex flex-wrap items-baseline justify-center gap-x-5 gap-y-1 text-[11px] tracking-[0.04em] text-white/40 tabular-nums")}>
+            <motion.div style={{ opacity: scrub }} className={cn(mono, "flex flex-wrap items-baseline justify-center gap-x-5 gap-y-1 text-[11px] tracking-[0.04em] text-[var(--text-dim)] tabular-nums")}>
                 <motion.span className="text-[var(--text-dim)]">{when}</motion.span>
                 <span>
-                    discord.js <motion.span className="text-[var(--text-bright)]">{oldMb}</motion.span>
+                    discord.js <motion.span className="text-[var(--text-bright)]">{oldMem}</motion.span>
                 </span>
                 <span>
-                    Seyfert <motion.span className="text-[#ffd9a0]">{newMb}</motion.span>
+                    Seyfert <motion.span className="text-[#ffd9a0]">{newMem}</motion.span>
                 </span>
             </motion.div>
         </motion.div>
