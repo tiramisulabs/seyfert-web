@@ -153,6 +153,7 @@ const METHODOLOGY_DETAILS = [
   ["Intents & wire", "Intents 53608191 (all standard + GUILD_MEMBERS + MESSAGE_CONTENT) · compress: none (omits zlib/zstd inflate overhead)"],
   ["Minimal profile", "Guilds only across Seyfert, Detritus (1.0.0-rc.1 beta), Eris (trims sub-caches on guildCreate), and Oceanic; discord.js cannot disable channels (~10.8M) or roles (~10.1M)"],
   ["Same cache profile", "Guilds + channels + roles + permission overwrites enabled identically on all five libraries"],
+  ["Configuration", "Each library runs its built-in cache with only its documented on/off toggles. Seyfert uses the stock MemoryAdapter with no custom filters or cache resources: the out-of-the-box setup, not a tuned one"],
   ["Raw vs built", "Seyfert keeps raw API payloads in MemoryAdapter and builds structures on each cache read; the other libraries store built objects. No read workload runs here, so that read-time cost is not measured"],
   ["Scope & units", "Base-2 memory units (1 GB = 1024 MB) · 14m replay (95s boot + 10m steady), 0 REST calls, 0 disconnects/resumes"],
 ] as const;
