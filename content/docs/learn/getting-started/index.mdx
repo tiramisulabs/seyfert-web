@@ -30,4 +30,19 @@ npm add -D typescript @types/node
 
 ## Why Seyfert over others?
 
-Only the real pros use Seyfert—don’t you want to be one of them?
+Seyfert is a library and a framework in one package. The REST client, gateway and cache come with the command handler, middlewares, components, i18n and plugins, so a bot needs no second framework on top. Here is what that buys you compared to the other JavaScript and TypeScript libraries:
+
+- **Typed command options.** `ctx.options` is inferred from the options you declare: a required string arrives as `string`, an optional one as `string | undefined`, and a misspelled name is a compile error. Libraries that read options through getters such as `getString(name, required)` leave the type to a flag you pass by hand and never check the name. See [Command Options](/docs/learn/commands/options).
+- **A cache you control.** Each cache resource can be disabled, filtered or moved to Redis or your own adapter, and events still carry their gateway data when the related entities are not cached, so there are no partials to enable. In discord.js the guild, channel, role and permission-overwrite caches cannot be turned off. See [Cache](/docs/recipes/cache).
+- **Memory.** With the same caches enabled on every library, Seyfert held a 288-shard bot in less memory than discord.js, Oceanic, Eris and Detritus on both Node.js and Bun. The [benchmark](/benchmark) has the numbers and states what the run does and does not measure.
+- **Scaling without a rewrite.** One `Client` runs every shard of a small bot. `WorkerManager` spreads shards across threads or processes with a shared cache and rolling hot reloads, and `@slipher/scaler` spreads workers across hosts. See [Scaling](/docs/learn/scaling).
+- **No runtime dependencies.** Installing `seyfert` installs nothing else.
+- **Testable bots.** [`@slipher/testing`](/docs/testing) runs your commands, components and events in-process against a mock bot, without a token or a gateway connection.
+
+Seyfert is not the best fit for every bot:
+
+- **Voice.** Voice comes from [`@slipher/voice`](/docs/plugins/official/voice), which implements DAVE itself and is still 0.x. `@discordjs/voice` has a longer production record.
+- **HTTP-only bots on serverless platforms.** Seyfert's `HttpClient` handles interactions without a gateway, but Carbon and Dressed are designed around that model first.
+- **Declarative field trimming.** Discordeno's `desiredProperties` removes fields from both the payload and its types. Seyfert trims through cache filters and custom structures, which do not change the resulting types.
+- **Deno.** Seyfert 6 runs on Node.js and Bun. Deno projects can stay on Seyfert 5.
+- **Plain JavaScript.** Most of Seyfert's advantages are type-level, and typing the client, middlewares and plugins across a project uses [`declare module`](/docs/learn/getting-started/declare-module). Without TypeScript you keep the cache and scaling benefits, but not the typed options.
