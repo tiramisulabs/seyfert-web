@@ -13,11 +13,11 @@ import {
   type BenchMetricUnit,
 } from "@/lib/benchmark";
 import { cn } from "@/lib/utils";
-import nodeSeyfert from "@/public/bench/288s/node/seyfert.json";
-import nodeDetritus from "@/public/bench/288s/node/detritus_client.json";
-import nodeEris from "@/public/bench/288s/node/eris.json";
-import nodeOceanic from "@/public/bench/288s/node/oceanic_js.json";
-import nodeDiscord from "@/public/bench/288s/node/discord_js.json";
+import nodeSeyfert from "@/public/bench/288s/node/seyfert-parity.json";
+import nodeDetritus from "@/public/bench/288s/node/detritus_client-parity.json";
+import nodeEris from "@/public/bench/288s/node/eris-parity.json";
+import nodeOceanic from "@/public/bench/288s/node/oceanic_js-parity.json";
+import nodeDiscord from "@/public/bench/288s/node/discord_js-parity.json";
 
 type RuntimeKey = "node" | "bun";
 type CacheProfileKey = "minimal" | "parity";
@@ -25,7 +25,7 @@ type MetricKey = "pss" | "rss" | "heapUsed" | "cpu" | "lagP99";
 type LibraryKey = "seyfert" | "detritus_client" | "eris" | "oceanic_js" | "discord_js";
 type RuntimeData = Record<LibraryKey, Bench288Dataset>;
 
-const INITIAL_NODE_MINIMAL: RuntimeData = {
+const INITIAL_NODE_PARITY: RuntimeData = {
   seyfert: nodeSeyfert as Bench288Dataset,
   detritus_client: nodeDetritus as Bench288Dataset,
   eris: nodeEris as Bench288Dataset,
@@ -38,18 +38,18 @@ const DATASET_LOADERS: Record<
   Record<LibraryKey, () => Promise<{ default: unknown }>>
 > = {
   "node:minimal": {
+    seyfert: () => import("@/public/bench/288s/node/seyfert.json"),
+    detritus_client: () => import("@/public/bench/288s/node/detritus_client.json"),
+    eris: () => import("@/public/bench/288s/node/eris.json"),
+    oceanic_js: () => import("@/public/bench/288s/node/oceanic_js.json"),
+    discord_js: () => import("@/public/bench/288s/node/discord_js.json"),
+  },
+  "node:parity": {
     seyfert: async () => ({ default: nodeSeyfert }),
     detritus_client: async () => ({ default: nodeDetritus }),
     eris: async () => ({ default: nodeEris }),
     oceanic_js: async () => ({ default: nodeOceanic }),
     discord_js: async () => ({ default: nodeDiscord }),
-  },
-  "node:parity": {
-    seyfert: () => import("@/public/bench/288s/node/seyfert-parity.json"),
-    detritus_client: () => import("@/public/bench/288s/node/detritus_client-parity.json"),
-    eris: () => import("@/public/bench/288s/node/eris-parity.json"),
-    oceanic_js: () => import("@/public/bench/288s/node/oceanic_js-parity.json"),
-    discord_js: () => import("@/public/bench/288s/node/discord_js-parity.json"),
   },
   "bun:minimal": {
     seyfert: () => import("@/public/bench/288s/bun/seyfert.json"),
@@ -84,8 +84,8 @@ const RUNTIMES: Record<RuntimeKey, string> = {
 };
 
 const CACHE_PROFILES: Record<CacheProfileKey, string> = {
-  minimal: "Minimal",
   parity: "Same cache",
+  minimal: "Minimal",
 };
 
 const CACHE_DESCRIPTIONS: Record<CacheProfileKey, string> = {
@@ -139,10 +139,11 @@ const METRIC_LABELS = Object.fromEntries(
 
 const BENCH_SOURCE = "https://github.com/tiramisulabs/benchmark";
 
-// Compact 3-row header summary so the interactive chart lands above the fold.
+// Compact header summary so the interactive chart lands above the fold.
 const COMPACT_RUN = [
   ["Workload", "288 shards (36 workers × 8) · 281,374 guilds · 349,040 events (8.56 GB)"],
   ["Replay", "Deterministic Go gateway · 18-wave boot (95s) + 10m steady · Node 22.23 & Bun 1.4.5"],
+  ["Runs", "One 14m run per runtime and cache profile · measures holding the cache, not reading it"],
   ["Versions", ["Seyfert 6.1.0", "Detritus 1.0.0-rc.1", "Eris 0.18.0", "Oceanic 1.15.0", "discord.js 14.28.1"]],
 ] as const;
 
@@ -151,7 +152,9 @@ const METHODOLOGY_DETAILS = [
   ["Isolation", "Go mock gateway pinned to cores 0–3; 36 client workers pinned to cores 4–15; 100% identical byte stream"],
   ["Intents & wire", "Intents 53608191 (all standard + GUILD_MEMBERS + MESSAGE_CONTENT) · compress: none (omits zlib/zstd inflate overhead)"],
   ["Minimal profile", "Guilds only across Seyfert, Detritus (1.0.0-rc.1 beta), Eris (trims sub-caches on guildCreate), and Oceanic; discord.js cannot disable channels (~10.8M) or roles (~10.1M)"],
-  ["Same cache profile", "Guilds + channels + roles + permission overwrites enabled identically on all five libraries; Seyfert reads raw entries from MemoryAdapter"],
+  ["Same cache profile", "Guilds + channels + roles + permission overwrites enabled identically on all five libraries"],
+  ["Configuration", "Each library runs its built-in cache with only its documented on/off toggles. Seyfert uses the stock MemoryAdapter with no custom filters or cache resources: the out-of-the-box setup, not a tuned one"],
+  ["Raw vs built", "Seyfert keeps raw API payloads in MemoryAdapter and builds structures on each cache read; the other libraries store built objects. No read workload runs here, so that read-time cost is not measured"],
   ["Scope & units", "Base-2 memory units (1 GB = 1024 MB) · 14m replay (95s boot + 10m steady), 0 REST calls, 0 disconnects/resumes"],
 ] as const;
 
@@ -161,6 +164,29 @@ const EXCLUDED_LIBRARIES = [
     "Ships without a built-in cache by default (requires an external cache plugin or custom proxy), so there is no comparable out-of-the-box gateway cache footprint to measure.",
   ],
 ] as const;
+
+// discord.js cannot drop channels or roles, so a Minimal ratio against it measures what each library can turn off.
+function libraryCardSubline({
+  key,
+  ratio,
+  bootPeak,
+  metric,
+  profile,
+}: {
+  key: LibraryKey;
+  ratio: number;
+  bootPeak: number | null;
+  metric: MetricKey;
+  profile: CacheProfileKey;
+}): string {
+  if (bootPeak !== null) {
+    const label = metric === "lagP99" ? "Boot worst" : "Boot peak";
+    return `${label}: ${formatMetricValue(bootPeak, METRICS[metric].unit)}`;
+  }
+  if (key === "seyfert") return "Baseline";
+  if (key === "discord_js" && profile === "minimal") return "Channels + roles forced";
+  return `${ratio.toFixed(2)}× Seyfert`;
+}
 
 function SegmentControl<T extends string>({
   label,
@@ -206,18 +232,18 @@ function SegmentControl<T extends string>({
 export default function Page() {
   const [metric, setMetric] = useState<MetricKey>("pss");
   const [runtime, setRuntime] = useState<RuntimeKey>("node");
-  const [cacheProfile, setCacheProfile] = useState<CacheProfileKey>("minimal");
-  const [runtimeData, setRuntimeData] = useState<RuntimeData>(INITIAL_NODE_MINIMAL);
-  const [loadedKey, setLoadedKey] = useState<`${RuntimeKey}:${CacheProfileKey}`>("node:minimal");
+  const [cacheProfile, setCacheProfile] = useState<CacheProfileKey>("parity");
+  const [runtimeData, setRuntimeData] = useState<RuntimeData>(INITIAL_NODE_PARITY);
+  const [loadedKey, setLoadedKey] = useState<`${RuntimeKey}:${CacheProfileKey}`>("node:parity");
   const [isLoading, setIsLoading] = useState(false);
   const [selectedLibraries, setSelectedLibraries] = useState<LibraryKey[]>(ALL_LIBRARIES);
   const [focusKey, setFocusKey] = useState<LibraryKey | null>(null);
 
   useEffect(() => {
     const targetKey: `${RuntimeKey}:${CacheProfileKey}` = `${runtime}:${cacheProfile}`;
-    if (targetKey === "node:minimal") {
-      setRuntimeData(INITIAL_NODE_MINIMAL);
-      setLoadedKey("node:minimal");
+    if (targetKey === "node:parity") {
+      setRuntimeData(INITIAL_NODE_PARITY);
+      setLoadedKey("node:parity");
       setIsLoading(false);
       return;
     }
@@ -441,6 +467,13 @@ export default function Page() {
                 const onlyRemaining = active && selectedLibraries.length === 1;
                 const isSeyfert = key === "seyfert";
                 const showBootSubline = metric === "cpu" || metric === "lagP99";
+                const subline = libraryCardSubline({
+                  key,
+                  ratio,
+                  bootPeak: showBootSubline ? bootPeak : null,
+                  metric,
+                  profile: loadedProfile,
+                });
                 return (
                   <button
                     key={key}
@@ -473,13 +506,7 @@ export default function Page() {
                     <span className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-[var(--text-bright)]">
                       {formatMetricValue(value, activeMetric.unit)}
                     </span>
-                    <span className="font-mono text-[10px] text-[var(--text-dim)]">
-                      {showBootSubline && bootPeak !== null
-                        ? `${metric === "lagP99" ? "Boot worst" : "Boot peak"}: ${formatMetricValue(bootPeak, activeMetric.unit)}`
-                        : isSeyfert
-                          ? "Baseline"
-                          : `${ratio.toFixed(2)}× Seyfert`}
-                    </span>
+                    <span className="font-mono text-[10px] text-[var(--text-dim)]">{subline}</span>
                   </button>
                 );
               })}
@@ -519,13 +546,15 @@ export default function Page() {
 
             <div className="relative mt-3">
               <div className="overflow-x-auto pb-1">
-                <table className="w-full min-w-[680px] border-collapse text-left font-mono text-xs tabular-nums">
+                <table className="w-full min-w-[880px] border-collapse text-left font-mono text-xs tabular-nums">
                   <thead>
                     <tr className="border-b border-white/10 text-[10px] tracking-[0.12em] text-[var(--text-dim)] uppercase">
                       <th className="py-2.5 pr-4 font-normal">Library</th>
                       <th className="px-3 py-2.5 text-right font-normal">Steady PSS</th>
                       <th className="px-3 py-2.5 text-right font-normal">Steady RSS</th>
                       <th className="px-3 py-2.5 text-right font-normal">Steady Heap</th>
+                      <th className="px-3 py-2.5 text-right font-normal">Steady CPU</th>
+                      <th className="px-3 py-2.5 text-right font-normal">Steady Lag p99</th>
                       <th className="px-3 py-2.5 text-right font-normal">Boot Peak PSS</th>
                       <th className="px-3 py-2.5 text-right font-normal">Boot Peak CPU</th>
                       <th className="py-2.5 pl-3 text-right font-normal">Boot Worst Lag p99</th>
@@ -575,6 +604,12 @@ export default function Page() {
                             {formatMemoryMb(ds.steadyMedian.heapUsed)}
                           </td>
                           <td className="px-3 py-3 text-right text-[var(--text-dim)]">
+                            {ds.steadyMedian.cpu.toFixed(1)}%
+                          </td>
+                          <td className="px-3 py-3 text-right text-[var(--text-dim)]">
+                            {formatMetricValue(ds.steadyMedian.lagP99, "ms")}
+                          </td>
+                          <td className="px-3 py-3 text-right text-[var(--text-dim)]">
                             {formatMemoryMb(ds.bootPeak.pss)}
                           </td>
                           <td className="px-3 py-3 text-right text-[var(--text-dim)]">
@@ -591,7 +626,7 @@ export default function Page() {
               </div>
             </div>
 
-            <details className="group mt-5 border-t border-white/8 pt-4">
+            <details open className="group mt-5 border-t border-white/8 pt-4">
               <summary className="flex cursor-pointer list-none items-center gap-1.5 font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase transition-colors hover:text-[var(--text-bright)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)] [&::-webkit-details-marker]:hidden">
                 <span>Methodology, caveats &amp; excluded libraries</span>
                 <span aria-hidden className="inline-block transition-transform group-open:rotate-180">
