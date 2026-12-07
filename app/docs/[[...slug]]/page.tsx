@@ -72,5 +72,8 @@ export async function generateMetadata(props: {
   return {
     title: page.data.title,
     description: page.data.description,
+    alternates: {
+      types: { 'text/markdown': `${page.url}.md` },
+    },
   };
 }
