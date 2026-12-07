@@ -1,0 +1,211 @@
+---
+title: Coming from discord.js
+description: How the pieces of a discord.js v14 bot map to Seyfert, from the client and slash commands to components, events, cache and sharding.
+---
+
+Seyfert covers the same Discord API as discord.js, but it is a framework rather than a library. A discord.js bot usually carries its own command handler, a deploy script and a `switch` over `interactionCreate`. In Seyfert those parts are built in: commands, components and events are classes or objects in folders that Seyfert loads, and option types come from the command's declaration.
+
+This page maps each part of a typical discord.js v14 bot to its Seyfert equivalent. Read [Configuring Seyfert](/docs/learn/getting-started/setup-project) first for the `tsconfig.json` and `seyfert.config.mjs` setup.
+
+## At a glance
+
+| discord.js v14 | Seyfert |
+| --- | --- |
+| `new Client({ intents })` and `client.login(token)` | `seyfert.config.mjs` (token, intents, folders), then `new Client()` and `client.start()` |
+| Your own command handler on `interactionCreate` | Command classes in the `commands` folder, loaded and routed by Seyfert |
+| A deploy script calling `REST.put(Routes.applicationCommands(...))` | `client.uploadCommands({ cachePath })` |
+| `SlashCommandBuilder` | `@Declare`, `@Options` and the `create*Option` helpers |
+| `interaction.options.getString('name', true)` | `ctx.options.name`, typed from the declaration |
+| `interaction.reply()`, `deferReply()`, `editReply()`, `followUp()` | `ctx.write()`, `ctx.deferReply()`, `ctx.editOrReply()`, `ctx.followup()` |
+| `interaction.user`, `interaction.member`, `interaction.guildId` | `ctx.author`, `ctx.member`, `ctx.guildId` |
+| `EmbedBuilder`, `ButtonBuilder`, `ActionRowBuilder` | `Embed`, `Button`, `ActionRow` |
+| `message.createMessageComponentCollector()` | `message.createComponentCollector()` |
+| `client.on('guildDelete', ...)` | `createEvent({ data: { name: 'guildDelete' }, run })` in the `events` folder |
+| `makeCache`, sweepers and `partials` | Per-resource `disabledCache`, cache `filter` and adapters |
+| `ShardingManager` | `WorkerManager` |
+
+## Client and login
+
+In discord.js the token and intents go to the client constructor. Seyfert reads them from `seyfert.config.mjs`, together with the folders it loads commands, events and components from:
+
+```ts title="seyfert.config.mjs" copy
+import { config } from 'seyfert';
+
+export default config.bot({
+    token: process.env.BOT_TOKEN ?? '',
+    intents: ['Guilds'],
+    locations: {
+        base: 'dist',
+        commands: 'commands',
+        events: 'events',
+        components: 'components',
+    },
+});
+```
+
+Your entry file only creates the client and starts it. `uploadCommands` replaces the separate deploy script: it uploads the loaded commands and stores them in `cachePath`, so later starts skip the upload when nothing changed.
+
+```ts twoslash title="src/index.ts"
+import { Client } from 'seyfert';
+
+const client = new Client();
+
+client.start().then(() => client.uploadCommands({ cachePath: './commands.json' }));
+```
+
+To type `ctx.client` and other registries across the project, add the `declare module 'seyfert'` block described in [Understanding 'declare module'](/docs/learn/getting-started/declare-module).
+
+## Slash commands and options
+
+A discord.js command is usually a `SlashCommandBuilder` plus an `execute` function, and the handler reads options through getters:
+
+```ts title="discord.js"
+export const data = new SlashCommandBuilder()
+    .setName('greet')
+    .setDescription('Greet someone')
+    .addUserOption((option) => option.setName('user').setDescription('Who to greet').setRequired(true))
+    .addStringOption((option) => option.setName('message').setDescription('What to say'));
+
+export async function execute(interaction: ChatInputCommandInteraction) {
+    const user = interaction.options.getUser('user', true);
+    const message = interaction.options.getString('message') ?? 'Hello';
+    await interaction.reply(`${message}, ${user}!`);
+}
+```
+
+In Seyfert the same command is a class. The options object is declared once and passed to both `@Options` and `CommandContext`, so `ctx.options.user` is a `User` and `ctx.options.message` is `string | undefined` without a cast. A misspelled option name is a compile error instead of a runtime `null`.
+
+```ts twoslash title="src/commands/greet.ts"
+// @exactOptionalPropertyTypes: false
+import { Command, type CommandContext, Declare, Options, createStringOption, createUserOption } from 'seyfert';
+
+const options = {
+    user: createUserOption({ description: 'Who to greet', required: true }),
+    message: createStringOption({ description: 'What to say' }),
+};
+
+@Declare({ name: 'greet', description: 'Greet someone' })
+@Options(options)
+export default class GreetCommand extends Command {
+    async run(ctx: CommandContext<typeof options>) {
+        const message = ctx.options.message ?? 'Hello';
+        await ctx.write({ content: `${message}, ${ctx.options.user}!` });
+    }
+}
+```
+
+Choices declared `as const` narrow the option to their values, and every option accepts a `value` transform whose return type becomes the option's type. See [Command Options](/docs/learn/commands/options) for every option type, and [Sub-Zero (Sub Commands)](/docs/learn/commands/subcommands) for subcommands and groups.
+
+## Replying
+
+The response methods live on the command context:
+
+| discord.js | Seyfert |
+| --- | --- |
+| `interaction.reply({ content })` | `ctx.write({ content })` |
+| `interaction.reply(...)` followed by `interaction.fetchReply()` | `ctx.write({ ... }, true)` returns the message |
+| `interaction.deferReply()` | `ctx.deferReply()` |
+| `interaction.editReply({ content })` | `ctx.editOrReply({ content })`, which edits a deferred or sent reply and replies otherwise |
+| `interaction.followUp({ content })` | `ctx.followup({ content })` |
+| `{ flags: MessageFlags.Ephemeral }` | The same flag, imported from `seyfert` |
+| `channel.send({ content })` | `ctx.client.messages.write(channelId, { content })` |
+
+```ts twoslash title="src/commands/report.ts"
+import { Command, type CommandContext, Declare } from 'seyfert';
+import { MessageFlags } from 'seyfert';
+
+@Declare({ name: 'report', description: 'Build a slow report' })
+export default class ReportCommand extends Command {
+    async run(ctx: CommandContext) {
+        await ctx.deferReply();
+        const total = await countThings();
+        await ctx.editOrReply({ content: `Found ${total} things.` });
+        await ctx.followup({ content: 'Only you can see this.', flags: MessageFlags.Ephemeral });
+    }
+}
+
+declare function countThings(): Promise<number>;
+```
+
+## Embeds and components
+
+The builders keep the discord.js shape without the `Builder` suffix: `Embed`, `Button`, `ActionRow`, `StringSelectMenu`, `Modal` and the [Components v2](/docs/learn/components/v2) containers.
+
+```ts twoslash title="src/commands/vote.ts"
+import { ActionRow, Button, Command, type CommandContext, Declare, Embed } from 'seyfert';
+import { ButtonStyle } from 'seyfert';
+
+@Declare({ name: 'vote', description: 'Start a vote' })
+export default class VoteCommand extends Command {
+    async run(ctx: CommandContext) {
+        const embed = new Embed().setTitle('Ship it?').setDescription('Vote below.');
+        const row = new ActionRow<Button>().setComponents([
+            new Button().setCustomId('vote-yes').setLabel('Yes').setStyle(ButtonStyle.Success),
+            new Button().setCustomId('vote-no').setLabel('No').setStyle(ButtonStyle.Danger),
+        ]);
+
+        await ctx.write({ embeds: [embed], components: [row] });
+    }
+}
+```
+
+Component interactions have two handlers, like in discord.js:
+
+- **Persistent handlers** replace the `customId` checks inside `interactionCreate`. A `ComponentCommand` in the `components` folder declares its component type and a `filter`, and keeps working across restarts. See [Handling components](/docs/learn/components/handling-components).
+- **Collectors** replace `createMessageComponentCollector`. Send the reply with `ctx.write(body, true)` to get the message, then call `message.createComponentCollector({ filter, idle, timeout, onStop })` and register handlers per custom ID with `collector.run(customId, callback)`. Times are in milliseconds. See [Collectors](/docs/learn/components/collectors).
+
+## Events
+
+Instead of `client.on(...)` calls in one file, each event is a file in the `events` folder that default-exports `createEvent`. `once` replaces `client.once`, and `botReady` fires once all shards are ready:
+
+```ts twoslash title="src/events/botReady.ts"
+import { createEvent } from 'seyfert';
+
+export default createEvent({
+    data: { once: true, name: 'botReady' },
+    run(user, client) {
+        client.logger.info(`${user.username} is ready`);
+    },
+});
+```
+
+The available events still depend on the intents in `seyfert.config.mjs`. See [Listening to Events](/docs/learn/getting-started/listening-events), including custom events.
+
+## Cache and partials
+
+discord.js caches through managers. `makeCache` and sweepers limit some of them, but the guild, channel, role and permission-overwrite caches cannot be turned off, and events about uncached data only fire when the matching `partials` are enabled.
+
+Seyfert has no `partials` option. Events are dispatched with the gateway data whether or not the related entities are cached, and each cache resource can be disabled, filtered or moved to another adapter on its own:
+
+```ts twoslash title="src/index.ts"
+import { Client } from 'seyfert';
+
+const client = new Client();
+
+client.setServices({
+    cache: {
+        disabledCache: { messages: true, presences: true, bans: true },
+    },
+});
+```
+
+Reads go through `client.cache` for cached data, or through the resource shorters, which fall back to Discord when needed:
+
+| discord.js | Seyfert |
+| --- | --- |
+| `client.guilds.cache.get(id)` | `client.cache.guilds?.get(id)` |
+| `client.guilds.fetch(id)` | `client.guilds.fetch(id)` |
+| `interaction.guild` | `await ctx.guild()`, or `ctx.guild('cache')` for cache only |
+
+See [Cache](/docs/recipes/cache) for resource filters, cache queries and Redis.
+
+## Sharding
+
+`ShardingManager` spawns one process per group of shards and moves data between them with `broadcastEval`. In Seyfert, a bot with few guilds runs every shard inside one `Client`. Larger bots use `WorkerManager`, which spreads shards across worker threads or cluster processes, can share a cache through the worker adapter, and replaces workers one at a time with `hotReload()`. Beyond one machine, [`@slipher/scaler`](/docs/learn/scaling/distributed) places workers across hosts. Start from [Scaling](/docs/learn/scaling) to pick a topology.
+
+## Things that have no direct equivalent
+
+- **Middlewares.** Permission checks, cooldowns and logging that discord.js bots repeat in each command become [middlewares](/docs/learn/commands/middlewares) attached per command or globally.
+- **Localization.** Command names, descriptions and responses can be translated from language files. See [Supporting different languages](/docs/learn/i18n/languages).
+- **Testing.** `@slipher/testing` runs commands, components and events against a mock bot. See [Testing](/docs/testing).
+- **Voice.** Seyfert has no voice support in its core. [`@slipher/voice`](/docs/plugins/official/voice) adds voice connections with DAVE, and [`@slipher/player`](/docs/plugins/official/player) adds playback and queues. Both are new (0.x), while `@discordjs/voice` has been used in production for years. Bots that rely on Lavalink keep working the same way.

@@ -4,6 +4,7 @@
     "defaultOpen": true,
     "pages": [
         "structures",
+        "coming-from-discordjs",
         "migrating-to-v6"
     ]
 }
