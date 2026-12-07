@@ -197,6 +197,47 @@ A subcommand inherits its parent's middleware before its own. From Seyfert 5.2.0
 
 For example, parent middleware `['auth', 'audit']` and child middleware `['auth', 'rateLimit']` produce `['auth', 'audit', 'rateLimit']`. The shared `auth` check runs once in that inherited chain, with parent order preserved. This merge applies to the command and subcommand declarations.
 
+## Middleware stages
+
+From Seyfert 6.1.0, middlewares can choose when they run during dispatch by passing `{ stage }` as the second argument to `createMiddleware`:
+
+- **`beforePermissions`**: runs before `botPermissions` and `defaultMemberPermissions` checks.
+- **`beforeOptions`**: runs after permission checks, before `onBeforeOptions` and option parsing.
+- **`afterOptions`** *(default)*: runs after options are parsed and after `onBeforeMiddlewares`, right before `run()`.
+
+```ts title="guild-config.middleware.ts" copy
+import { createMiddleware } from "seyfert";
+
+export const guildConfigMiddleware = createMiddleware<{ disabled: boolean }>(
+  ({ context, next, stop }) => {
+    const disabled = context.guildId === "1003825077969764412";
+    if (disabled) {
+      return stop("This command is disabled in this server.");
+    }
+    next({ disabled });
+  },
+  { stage: "beforePermissions" },
+);
+```
+
+For chat input and prefix commands, dispatch runs in this order:
+
+1. `beforePermissions` middlewares (global, then command)
+2. Permission checks (`botPermissions` / `defaultMemberPermissions`)
+3. `beforeOptions` middlewares (global, then command)
+4. `onBeforeOptions` hook, followed by option parsing and option `value` validators
+5. `onBeforeMiddlewares` hook
+6. `afterOptions` middlewares (global, then command)
+7. `run()`
+
+Within each stage, global middlewares run before command middlewares, and every middleware in a stage finishes before the next stage starts. Context menus, entry points, components, and modals also run their middlewares in stage order (`beforePermissions` → `beforeOptions` → `afterOptions`), skipping only the phases they don't have; `onBeforeMiddlewares` stays directly before `afterOptions`.
+
+<Callout type="note">
+Prefix commands parse their arguments during the options phase, after `beforeOptions` and `onBeforeOptions`. In earlier stages (and inside `onBeforeOptions`), `context.resolver` only knows the command path and holds no parsed option values yet.
+</Callout>
+
+If a middleware calls `stop("reason")`, `onMiddlewaresError(context, error, metadata)` receives `{ middleware, scope, stage }` so you can tell which stage stopped execution. Plugins can also set or override a middleware's stage with [`api.middlewares.add(name, mw, { stage })`](/docs/plugins/building/runtime-registration#middlewares).
+
 ## Global Middlewares
 
 Global middlewares follow the same rule and structure explained above, with the brief difference that they have a unique property in the context and are declared separately.

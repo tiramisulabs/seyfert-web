@@ -68,7 +68,7 @@ export const middlewareTiming = createPlugin({
 });
 ```
 
-Return or await `run(invocation)` exactly once. It runs the next wrapper or the handler and settles with that call. The handler still advances or stops the chain through `invocation.next()` and `invocation.stop()`.
+Return or await `run(invocation)` exactly once. It runs the next wrapper or the handler and settles with that call. The handler still advances or stops the chain through `invocation.next()` and `invocation.stop()`. From Seyfert 6.1.0, `invocation.stage` also exposes which [middleware stage](/docs/learn/commands/middlewares#middleware-stages) (`'beforePermissions'`, `'beforeOptions'`, or `'afterOptions'`) is running.
 
 Wrappers compose in plugin order and accept the optional `{ order }` argument. The method returns a disposer. Closing the client deactivates wrappers registered in `register` and removes wrappers added during `setup`.
 
@@ -178,9 +178,9 @@ register(api) {
         metadata.commands;
         metadata.scope; // "global" or "guild"
         metadata.status; // "uploaded" or "skipped"
-        metadata.reason; // "cache-hit", "cache-miss", or "forced"
+        metadata.reason; // "cache-hit", "cache-miss", "forced", or "redirected"
     });
 }
 ```
 
-This is useful for metrics, audit logs, or deployment tooling.
+When `client.uploadCommands({ guildId })` redirects unscoped commands to guilds (from Seyfert 6.1.0), the global scope emits `{ scope: 'global', status: 'skipped', reason: 'redirected', commands: 0 }` alongside each guild scope event. This is useful for metrics, audit logs, or deployment tooling.
