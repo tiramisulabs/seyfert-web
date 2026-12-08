@@ -35,7 +35,7 @@ For each worker, the manager:
 
 1. Spawns a replacement with the same worker id and shard range. It identifies new Gateway sessions through the connect queue, with the configured presence.
 2. Keeps the replacement on **standby**. It builds its cache and reports readiness, but no event handler, collector or `handlePayload` hook runs in it.
-3. Stops the old worker from taking new events once every shard of the replacement is ready, then activates the replacement. The `ready`, `workerShardsConnected` and `workerReady` handlers it skipped run at this point, and `botReady` runs when the worker is the first one.
+3. Stops the old worker from taking new events once every shard of the replacement is ready, then activates the replacement. The `ready`, `workerShardsConnected` and `workerReady` handlers it skipped run at this point, and `botReady` runs when the replacement is worker 0.
 4. Lets the old worker finish in-flight work for up to `drainTimeout`, then closes its sessions with a normal close and ends it.
 
 If a replacement crashes, fails to load, or is not ready within `readyTimeout`, the manager stops it and the old worker keeps running untouched.
@@ -167,7 +167,7 @@ process.on('SIGTERM', async () => {
 | State | Behavior |
 | --- | --- |
 | Gateway sessions | New sessions are identified. Every reload uses the session-start allowance of the worker's shards. |
-| Presence | Reset to the configured presence. A presence set at runtime is lost. |
+| Presence | Reset to the configured presence. A presence set at runtime is lost. If the manager's `presence` callback throws, the error is logged with the worker and shard, and the replacement's shard connects without a presence. |
 | Shards | The worker's configured shard range. Shards added at runtime are not carried over. |
 | Memory cache | A `MemoryAdapter` or `LimitedMemoryAdapter` belongs to its worker, so the replacement builds its own from the events it receives. |
 | Shared cache | Any other adapter is treated as shared. The replacement does not write to it until it takes over. |
@@ -223,7 +223,7 @@ const adapter: CustomAdapter = {
 };
 ```
 
-The transport also has to tell the manager which instance a message or an exit belongs to:
+The transport also has to tell the manager which instance a message or an exit belongs to. Pass the sending instance's generation with every message, `0` included: without it the manager attributes the message to the worker's active instance, which is the replacement once it is activated, so replies meant for a draining worker would reach its replacement.
 
 ```ts twoslash
 import type { WorkerManager } from 'seyfert';

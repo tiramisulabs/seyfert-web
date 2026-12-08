@@ -50,6 +50,23 @@ export default createEvent({
 
 ```
 
+Shorters for audit-logged routes take the audit log reason as a trailing string, and the structure methods built on them pass it through:
+
+```ts copy
+import { createEvent } from 'seyfert';
+
+const verifiedRoleId = '123456789012345678';
+
+export default createEvent({
+	data: { name: 'guildMemberAdd' },
+	run: async (member) => {
+		await member.roles.add(verifiedRoleId, 'Joined through the verified invite');
+	},
+});
+```
+
+The same goes for `client.members.addRole` and `removeRole`, `client.emojis.create`, `client.guilds.channels.create`, `client.guilds.moderation.create`, `client.webhooks.create`, `client.soundboards.create` and `edit`, and `client.channels.setVoiceStatus`, among others. Bans take it in their options instead (`member.ban({ reason })`), and so do `client.channels.edit` and `delete` (`{ guildId, reason }`).
+
 
 # Proxy
 
@@ -84,3 +101,86 @@ export default createEvent({
 });
 ```
 Proxy has access to all types of the discord api, so it'll be always a way to stay ahead even within the development versions.
+
+The `reason` option is also how you set an audit log reason on routes that have no shorter, such as pruning members or deleting an integration:
+
+```ts copy
+await client.proxy.guilds(guildId).prune.post({ body: { days: 30 }, reason: 'Monthly inactivity cleanup' });
+await client.proxy.guilds(guildId).integrations(integrationId).delete({ reason: 'Integration no longer used' });
+```
+
+# Timeouts and cancellation
+
+Every REST attempt has a 30 second deadline by default. It covers sending the request, receiving the headers and reading the body. Time spent waiting for a rate-limit bucket, the global limit or a 429/502/503 retry does not count, and each retry gets a fresh deadline. When it expires, the call rejects with a `SeyfertError` whose code is `API_REQUEST_TIMEOUT`.
+
+<Callout type="warn" title="Timed-out requests are not retried">
+A request that timed out may already have been applied by Discord, so Seyfert never retries it on its own. Decide per call whether sending it again is safe.
+</Callout>
+
+The default lives on the REST handler, and `0` disables it. Set it on the existing handler, or pass it when you build your own:
+
+```ts copy
+import { ApiHandler } from 'seyfert';
+
+client.rest.options.timeout = 10_000;
+
+// or
+client.setServices({
+	rest: new ApiHandler({ token: process.env.BOT_TOKEN!, timeout: 10_000 }),
+});
+```
+
+Shorters always use that default. For a single call with its own deadline, or one you want to cancel, go through the proxy, which accepts `timeout` (`0` disables it for that call) and `signal`:
+
+```ts copy
+import { SeyfertError } from 'seyfert';
+
+const controller = new AbortController();
+
+try {
+	await client.proxy.channels(channelId).messages.post({
+		body: { content: 'Build finished' },
+		timeout: 5_000,
+		signal: controller.signal,
+	});
+} catch (error) {
+	if (SeyfertError.is(error, 'API_REQUEST_TIMEOUT')) {
+		// Discord may or may not have created the message
+	}
+	throw error;
+}
+```
+
+Aborting the signal rejects the call with `signal.reason` right away. What happens to the request depends on where it is:
+
+- Queued behind a rate limit: it is dropped without being sent.
+- In flight: the connection is aborted, so Discord may or may not have applied it.
+- Waiting to retry after a 429 or 502/503: the retry is never sent.
+
+With a `WorkerManager` in `workerProxy` mode, workers forward their requests to the manager, so the default timeout comes from the manager's handler (`manager.setRest(...)`). A per-call `timeout` is forwarded with the request, but a `signal` stays in the worker: aborting rejects the call there while the manager still sends the request. See [Proxy REST through the manager](/docs/learn/scaling/sharding#proxy-rest-through-the-manager) for how long a worker waits for the answer.
+
+# Retries and rate limits
+
+Seyfert queues requests per Discord rate-limit bucket and retries some failures by itself. A 429 waits for the time Discord asks for and goes again. A 502 or 503 is retried up to three times after a short random backoff, for every method, `POST` included. Both kinds of retry keep their place at the head of the bucket, ahead of the requests queued after them on the same route.
+
+A `POST` that answered 502 may still have been applied, so a retried message create can post twice. When a message must not be duplicated, send a `nonce` (up to 25 characters) with `enforce_nonce`: if a message from the bot with the same nonce was created in the last few minutes, Discord returns that message instead of creating another one.
+
+```ts copy
+await client.messages.write(channelId, {
+	content: 'Your order has shipped',
+	nonce: orderId,
+	enforce_nonce: true,
+});
+```
+
+Initial interaction responses (`ctx.write`, `ctx.deferReply`, `ctx.modal` and the like) skip the bucket queue. Each interaction accepts a single response, so they are sent as soon as they are made instead of waiting on each other, and are still retried on 429, 502 and 503.
+
+Buckets for routes that go quiet are forgotten after `bucketSweepInterval` (60 seconds by default), so a bot that touches many channels and guilds does not keep a bucket for each one forever. The sweep runs from incoming requests at most once per interval, there is no background timer, and it never drops a bucket that still has queued, in-flight or waiting requests. Set it when you build the handler; `0` keeps every bucket:
+
+```ts copy
+import { ApiHandler } from 'seyfert';
+
+client.setServices({
+	rest: new ApiHandler({ token: process.env.BOT_TOKEN!, bucketSweepInterval: 0 }),
+});
+```

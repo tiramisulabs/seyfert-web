@@ -68,9 +68,9 @@ Plugins can listen to client, gateway, and custom events.
 
 ```ts
 register(api) {
-    // listen every time the event fires
-    api.events.on('botReady', (user, client) => {
-        client.logger.info(`${user.username} is online`);
+    // listen every time the event fires; ready fires whenever a shard identifies
+    api.events.on('ready', (user, client, shardId) => {
+        client.logger.info(`${user.username} is online on shard ${shardId}`);
     });
 
     // listen only the first time it fires
