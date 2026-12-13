@@ -247,6 +247,10 @@ const queuesPlugin = queues({
 });
 ```
 
+<Callout type="warn">
+With `persistent()`, BullMQ stores each processor's return value in Redis as JSON. Return nothing or plain data: Seyfert structures such as the `Message` from `client.messages.write()` hold the client and cannot be serialized. Such a job fails with a "cannot be stored as JSON" error and is not retried. `memory()` never serializes results, so the same processor works there.
+</Callout>
+
 Set `autostart: false` on either driver when a processor should be registered without consuming jobs until `await queue.start()`. Use `await queue.pause()` to pause consumption explicitly.
 
 Queues created after the Seyfert client starts initialize lazily on their first asynchronous operation. Await late processor registration so connection and worker-readiness errors remain observable:
