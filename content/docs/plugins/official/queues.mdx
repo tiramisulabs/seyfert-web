@@ -152,6 +152,21 @@ await ctx.queues.get('welcome').add({ userId: ctx.author.id });
 `queue.add(name, payload, options)` uses the third argument to disambiguate named jobs. A call like `queue.add('send', { delay: '5s' })` is ambiguous — it can mean a string payload plus job options, or a named job whose payload happens to look like job options. Slipher throws a descriptive `TypeError` instead of guessing; pass `queue.add('send', { delay: '5s' }, {})` to force `name = 'send'`, or pass non-string data to `add(data, options)`.
 </Callout>
 
+### Rescheduling Delayed Jobs
+
+`job.changeDelay(delay)` moves a delayed job to run `delay` from now. Pass `0` to start it right away, for example from a command that skips a scheduled reminder's wait:
+
+```ts
+// make a delayed job eligible immediately
+const job = await ctx.queues.get('welcome').getJob(jobId);
+await job?.changeDelay(0);
+
+// or push it back to two hours from now
+await job?.changeDelay('2h');
+```
+
+Only delayed jobs can be rescheduled; waiting, active, completed, and failed jobs reject. A job that is due but not yet picked up by a worker, such as one on a paused queue, still counts as delayed. With `persistent()` the call maps to BullMQ's `Job.changeDelay()`.
+
 ### Accessing The Registry Without `ctx`
 
 The registry is the same object everywhere it's exposed: `ctx.queues === client.queues === queuesPlugin.registry`.
