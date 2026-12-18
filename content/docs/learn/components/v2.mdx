@@ -91,7 +91,7 @@ const section = new Section().setAccessory(
 
 From Seyfert 6.2.0, `setSize()` controls how large the thumbnail displays. `ThumbnailSize.LargeResponsive` is the default; `Large`, `MediumResponsive`, `Medium` and `Small` are also available. Responsive sizes switch to a smaller size when the message has less room, such as on mobile.
 
-```ts
+```ts twoslash
 import { Section, Thumbnail, TextDisplay } from 'seyfert';
 import { ThumbnailSize } from 'seyfert';
 
@@ -106,7 +106,7 @@ const section = new Section()
 
 An overflow menu works as an accessory too, so each row of a list can carry its own actions:
 
-```ts
+```ts twoslash
 import { MenuActionItem, OverflowMenu, Section, TextDisplay } from 'seyfert';
 
 const section = new Section()
@@ -154,11 +154,14 @@ const gallery = new MediaGallery()
 	<Tab value="Collapsible">
 # Collapsible
 
-The Collapsible groups components into 1 to 10 items that users can expand or collapse. Each `CollapsibleItem` has a plain-text label, an optional plain-text description, and the components it reveals: action rows, sections, text displays, media galleries, files and separators. `setExpanded()` makes an item start open. Collapsibles are available from Seyfert 6.2.0.
+The [`Collapsible`](/docs/api/Collapsible:Class) groups components into 1 to 10 items that users can expand or collapse. Each [`CollapsibleItem`](/docs/api/CollapsibleItem:Class) has a plain-text label, an optional plain-text description, and the components it reveals: action rows, sections, text displays, media galleries, files and separators. `setExpanded()` makes an item start open. Collapsibles are available from Seyfert 6.2.0.
 
 A Collapsible can be sent at the top level of the message or inside a Container, but not inside another Collapsible. Expanding or collapsing happens on each user's client and doesn't send an interaction. Like the other v2 components, it needs the `MessageFlags.IsComponentsV2` flag.
 
-```ts
+```ts twoslash
+import { type CommandContext } from 'seyfert';
+const ctx = {} as CommandContext;
+// ---cut---
 import { ActionRow, Button, Collapsible, CollapsibleItem, Container, TextDisplay } from 'seyfert';
 import { ButtonStyle, MessageFlags } from 'seyfert';
 

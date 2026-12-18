@@ -112,9 +112,9 @@ const mentionableRow = new ActionRow<MentionableSelectMenu>().setComponents([
 ```
   </Tab>
   <Tab value="Overflow Menus">
-An overflow menu is a button that opens a menu of actions. It shares an ActionRow with buttons (up to 5 buttons and overflow menus combined) but can't be placed next to a select menu. Overflow menus are available from Seyfert 6.2.0.
+An [`OverflowMenu`](/docs/api/OverflowMenu:Class) is a button that opens a menu of actions. It shares an ActionRow with buttons (up to 5 buttons and overflow menus combined) but can't be placed next to a select menu. Overflow menus are available from Seyfert 6.2.0.
 
-Each action is a `MenuActionItem`. `addItems` adds items without a header, while `addGroups` adds an `OverflowMenuGroup` with an optional label shown above its items.
+Each action is a [`MenuActionItem`](/docs/api/MenuActionItem:Class). `addItems` adds items without a header, while `addGroups` adds an [`OverflowMenuGroup`](/docs/api/OverflowMenuGroup:Class) with an optional label shown above its items.
 
 ```ts showLineNumbers copy
 import { ActionRow, Button, MenuActionItem, OverflowMenu, OverflowMenuGroup } from 'seyfert';

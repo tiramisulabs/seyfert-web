@@ -222,7 +222,7 @@ export default class HelloWorldCommand extends Command {
 
 ## Collecting Overflow Menu Items
 
-Clicks on [overflow menu](/docs/learn/components/building-components) items reach collectors by the item's custom ID, the same way buttons do. Pass `MenuActionItemInteraction` as the type argument of `run` to type the callback, and use `isMenuActionItem()` in the filter to accept only menu item clicks. This requires Seyfert 6.2.0 or newer.
+Clicks on [overflow menu](/docs/learn/components/building-components) items reach collectors by the item's custom ID, the same way buttons do. Pass [`MenuActionItemInteraction`](/docs/api/MenuActionItemInteraction:Class) as the type argument of `run` to type the callback, and use `isMenuActionItem()` in the filter to accept only menu item clicks. This requires Seyfert 6.2.0 or newer.
 
 ```ts showLineNumbers copy
 import {
