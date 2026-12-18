@@ -15,6 +15,7 @@ A modal can contain **multiple types of interactive components**:
 - **UserSelectMenu**
 - **MentionableSelectMenu**
 - **FileUpload**
+- **ColorPicker** (from Seyfert 6.2.0)
 - **TextDisplay** (static text)
 
 All interactive components are placed in a modal by wrapping them inside a `Label`.
@@ -220,6 +221,34 @@ const modal = new Modal()
 
 ---
 
+# 9. Color Picker Modal
+
+A `ColorPicker` lets the user pick a color. Color pickers are only available in modals, must be wrapped in a `Label`, and are available from Seyfert 6.2.0.
+
+`setDefault()` pre-selects a color and accepts the same values as other Seyfert colors (a hex string, a color name or an RGB integer). Discord makes the picker required by default; call `setRequired(false)` to let the user submit without choosing a color.
+
+### Example
+
+```ts
+const accent = new ColorPicker()
+    .setCustomId('accent')
+    .setDefault('#5865F2');
+
+const banner = new ColorPicker()
+    .setCustomId('banner')
+    .setRequired(false);
+
+const modal = new Modal()
+    .setTitle('Profile card')
+    .setCustomId('profile-card')
+    .setComponents([
+        new Label().setLabel('Accent color').setComponent(accent),
+        new Label().setLabel('Banner color').setDescription('Optional').setComponent(banner),
+    ]);
+```
+
+---
+
 # Handling Modals
 
 Modals are handled using the `ModalCommand` class.
@@ -243,6 +272,37 @@ export default class MyModal extends ModalCommand {
     }
 }
 ```
+
+### Reading color pickers
+
+Read a color picker with `getColor(customId)`. It returns the selected color as an RGB integer, or `undefined` when an optional picker was left empty. Passing `true` as the second argument throws instead when the picker is missing or empty. Black is `0`, so compare against `undefined` rather than checking for a truthy value.
+
+```ts
+import { ModalCommand, type ModalContext } from 'seyfert';
+
+export default class ProfileCardModal extends ModalCommand {
+    filter(context: ModalContext) {
+        return context.customId === 'profile-card';
+    }
+
+    async run(context: ModalContext) {
+        // RGB integer, e.g. 0x5865f2
+        const accent = context.getColor('accent', true);
+        // undefined when the optional picker was left empty
+        const banner = context.getColor('banner');
+
+        const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
+
+        return context.write({
+            content: `Accent: ${hex(accent)}, banner: ${banner === undefined ? 'none' : hex(banner)}`
+        });
+    }
+}
+```
+
+`getInputValue` skips color pickers because their value is a number, not text. Use `getColor` for them.
+
+From Seyfert 6.2.0, an unchecked checkbox counts as a submitted value, so `getInputValue(customId, true)` no longer throws for it. Prefer `getCheckbox(customId)` when you want a typed boolean.
 
 ---
 

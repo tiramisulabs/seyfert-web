@@ -6,11 +6,11 @@ import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
 
 This section explains how to use the v2 components to build interfaces in Discord.
 
-<Tabs items={['Section', 'File', 'Separator','MediaGallery', 'Container']}>
+<Tabs items={['Section', 'File', 'Separator','MediaGallery', 'Container', 'Collapsible']}>
   <Tab value="Container">
 # Container
 
-The Container component groups other components and lets you define a visual container to organize the layout. You can add child components and set an accent color or mark it as a spoiler.
+The Container component groups other components and lets you define a visual container to organize the layout. You can add child components (including a Collapsible) and set an accent color or mark it as a spoiler.
 
 ```ts twoslash
 import { type CommandContext } from 'seyfert';
@@ -71,7 +71,7 @@ ctx.write({ flags: 1 << 15, files: [attachment], components: [file] });
 
 	<Tab value="Section">
 # Section	
-The Section component allows you to group text elements and an accessory (like a Thumbnail or a button) within the same section. It is ideal for combining a summary with an image or an action.
+The Section component allows you to group text elements and an accessory (a Thumbnail, a button or an [overflow menu](/docs/learn/components/building-components)) within the same section. It is ideal for combining a summary with an image or an action.
 
 ```ts twoslash
 import { type CommandContext } from 'seyfert';
@@ -87,7 +87,37 @@ const section = new Section().setAccessory(
 		new TextDisplay().setContent('This is a message with a thumbnail')
 	);
 
-```	
+```
+
+From Seyfert 6.2.0, `setSize()` controls how large the thumbnail displays. `ThumbnailSize.LargeResponsive` is the default; `Large`, `MediumResponsive`, `Medium` and `Small` are also available. Responsive sizes switch to a smaller size when the message has less room, such as on mobile.
+
+```ts
+import { Section, Thumbnail, TextDisplay } from 'seyfert';
+import { ThumbnailSize } from 'seyfert';
+
+const section = new Section()
+	.setAccessory(
+		new Thumbnail()
+			.setMedia('https://example.com/avatar.png')
+			.setSize(ThumbnailSize.Small)
+	)
+	.addComponents(new TextDisplay().setContent('A compact profile row'));
+```
+
+An overflow menu works as an accessory too, so each row of a list can carry its own actions:
+
+```ts
+import { MenuActionItem, OverflowMenu, Section, TextDisplay } from 'seyfert';
+
+const section = new Section()
+	.setComponents(new TextDisplay().setContent('**Ticket #42** opened by <@366779196975874049>'))
+	.setAccessory(
+		new OverflowMenu().addItems(
+			new MenuActionItem().setCustomId('ticket/rename').setLabel('Rename'),
+			new MenuActionItem().setCustomId('ticket/close').setLabel('Close ticket')
+		)
+	);
+```
 </Tab>
 
 	<Tab value="Separator">
@@ -118,6 +148,46 @@ const gallery = new MediaGallery()
         new MediaGalleryItem().setMedia('https://example.com/image1.png').setDescription('Image 1'),
         new MediaGalleryItem().setMedia('https://example.com/image2.jpg').setSpoiler()
     );
+```
+</Tab>
+
+	<Tab value="Collapsible">
+# Collapsible
+
+The Collapsible groups components into 1 to 10 items that users can expand or collapse. Each `CollapsibleItem` has a plain-text label, an optional plain-text description, and the components it reveals: action rows, sections, text displays, media galleries, files and separators. `setExpanded()` makes an item start open. Collapsibles are available from Seyfert 6.2.0.
+
+A Collapsible can be sent at the top level of the message or inside a Container, but not inside another Collapsible. Expanding or collapsing happens on each user's client and doesn't send an interaction. Like the other v2 components, it needs the `MessageFlags.IsComponentsV2` flag.
+
+```ts
+import { ActionRow, Button, Collapsible, CollapsibleItem, Container, TextDisplay } from 'seyfert';
+import { ButtonStyle, MessageFlags } from 'seyfert';
+
+const notes = new Collapsible().addItems(
+	new CollapsibleItem()
+		.setLabel('Fixes')
+		.setDescription('3 bugs squashed')
+		.setExpanded()
+		.addComponents(
+			new TextDisplay().setContent('- Fixed archer speed bug\n- Fixed shop refresh\n- Fixed map crash')
+		),
+	new CollapsibleItem()
+		.setLabel('Links')
+		.addComponents(
+			new ActionRow<Button>().setComponents([
+				new Button()
+					.setStyle(ButtonStyle.Link)
+					.setLabel('Full changelog')
+					.setURL('https://example.com/changelog')
+			])
+		)
+);
+
+const container = new Container().addComponents(
+	new TextDisplay().setContent('## Patch 1.4'),
+	notes
+);
+
+ctx.write({ components: [container], flags: MessageFlags.IsComponentsV2 });
 ```
 </Tab>
 

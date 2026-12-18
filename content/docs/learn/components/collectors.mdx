@@ -220,6 +220,53 @@ export default class HelloWorldCommand extends Command {
 }
 ```
 
+## Collecting Overflow Menu Items
+
+Clicks on [overflow menu](/docs/learn/components/building-components) items reach collectors by the item's custom ID, the same way buttons do. Pass `MenuActionItemInteraction` as the type argument of `run` to type the callback, and use `isMenuActionItem()` in the filter to accept only menu item clicks. This requires Seyfert 6.2.0 or newer.
+
+```ts showLineNumbers copy
+import {
+  ActionRow,
+  Command,
+  Declare,
+  MenuActionItem,
+  OverflowMenu,
+  type CommandContext,
+  type MenuActionItemInteraction,
+} from 'seyfert';
+
+@Declare({
+  name: 'ticket',
+  description: 'Open a ticket',
+})
+export default class TicketCommand extends Command {
+  async run(ctx: CommandContext) {
+    const menu = new OverflowMenu().addItems(
+      new MenuActionItem().setCustomId('ticket/rename').setLabel('Rename'),
+      new MenuActionItem().setCustomId('ticket/close').setLabel('Close ticket')
+    );
+
+    const message = await ctx.write(
+      {
+        content: 'Ticket #42',
+        components: [new ActionRow<OverflowMenu>().setComponents([menu])],
+      },
+      true
+    );
+
+    const collector = message.createComponentCollector({
+      filter: (i) => i.user.id === ctx.author.id && i.isMenuActionItem(),
+    });
+
+    collector.run<MenuActionItemInteraction>('ticket/close', async (i) => {
+      return i.write({ content: 'Closing the ticket...' });
+    });
+  }
+}
+```
+
+Link items open their URL on the user's client without sending an interaction, so a collector never receives them.
+
 ## Handling Modals with Collectors
 
 Since modals are not message components, it's not possible to create a `message component collector`, but Seyfert introduces the ability to create it using the `run` method within the modal constructor, which expects a return function that will handle the interactions.

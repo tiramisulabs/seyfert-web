@@ -92,6 +92,19 @@ Here the selected role id resolves to the seeded role, so your handler reads a f
 For a `ComponentCommand` select-menu path that has no collector, build the raw payload with `selectMenuInteraction()` and feed it to `dispatchInteraction()`. See [The Toolkit › Dispatching](/docs/testing/toolkit/dispatching).
 </Callout>
 
+## Menu action items
+
+Click an item in an overflow menu with `bot.clickMenuItem(customId)`. It resolves the source message like `clickButton()` and finds the item wherever the menu is nested: an ActionRow, a Section accessory, a Container or a Collapsible item.
+
+```ts
+await bot.slash({ name: 'moderate' });
+const result = await bot.clickMenuItem('moderate/kick');
+
+expect(result.content).toBe('User kicked');
+```
+
+Link items and disabled items are refused, because Discord sends no interaction for them. `clickMenuItem()` is available from `@slipher/testing` 2.1.0, and your bot needs Seyfert 6.2.0 to route the click to a `ComponentCommand` or collector.
+
 ## Collectors
 
 Component collectors are the common case: the command writes a message, fetches it, registers a collector, and replies when the component fires. The mock runs that whole flow in-process:

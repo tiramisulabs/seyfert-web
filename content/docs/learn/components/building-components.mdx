@@ -27,9 +27,9 @@ const row = new ActionRow()
 
 Now we are going to build each type of component and set it within an ActionRow:
 
-<Tabs items={['Buttons', 'Select Menus']}>
+<Tabs items={['Buttons', 'Select Menus', 'Overflow Menus']}>
   <Tab value="Buttons">
-An ActionRow shouldn't contain more than 5 buttons.
+An ActionRow shouldn't contain more than 5 buttons and overflow menus combined.
 
 ```ts twoslash showLineNumbers copy
 import { ActionRow, Button } from 'seyfert';
@@ -110,6 +110,48 @@ const mentionableRow = new ActionRow<MentionableSelectMenu>().setComponents([
   mentionableMenu
 ]);
 ```
+  </Tab>
+  <Tab value="Overflow Menus">
+An overflow menu is a button that opens a menu of actions. It shares an ActionRow with buttons (up to 5 buttons and overflow menus combined) but can't be placed next to a select menu. Overflow menus are available from Seyfert 6.2.0.
+
+Each action is a `MenuActionItem`. `addItems` adds items without a header, while `addGroups` adds an `OverflowMenuGroup` with an optional label shown above its items.
+
+```ts showLineNumbers copy
+import { ActionRow, Button, MenuActionItem, OverflowMenu, OverflowMenuGroup } from 'seyfert';
+import { ButtonStyle, MenuActionItemStyle } from 'seyfert';
+
+const reply = new Button()
+  .setCustomId('ticket/reply')
+  .setStyle(ButtonStyle.Primary)
+  .setLabel('Reply');
+
+const more = new OverflowMenu()
+  // items without a group header
+  .addItems(
+    new MenuActionItem().setCustomId('ticket/rename').setLabel('Rename'),
+    new MenuActionItem().setURL('https://example.com/tickets/42').setLabel('Open in dashboard')
+  )
+  // a group with a header
+  .addGroups(
+    new OverflowMenuGroup()
+      .setLabel('Moderation')
+      .addComponents(
+        new MenuActionItem()
+          .setCustomId('ticket/close')
+          .setLabel('Close ticket')
+          .setDescription('Locks and archives the thread')
+          .setStyle(MenuActionItemStyle.Danger)
+      )
+  );
+
+const row = new ActionRow<Button | OverflowMenu>().setComponents([reply, more]);
+```
+
+Items use the `Default` style unless you set `MenuActionItemStyle.Danger`. `setURL()` turns an item into a `Link` item: it opens the URL and doesn't send an interaction, so it takes no custom ID. Every other item needs one.
+
+An overflow menu holds 1 to 8 groups, every group needs at least one item, and the menu can't hold more than 8 items across all its groups. Serializing a menu that breaks these limits throws a `SeyfertError` with the `INVALID_OPTIONS_LENGTH` code.
+
+An overflow menu can also be a `Section` accessory, see [Components v2](/docs/learn/components/v2).
   </Tab>
 </Tabs>
 

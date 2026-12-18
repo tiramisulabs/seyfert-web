@@ -26,7 +26,7 @@ export default config.bot({
 
 First of all we are going to create a file inside the directory which is set for the components.
 
-Then we are going to create a class that extends [`ComponentCommand`](/docs/api/ComponentCommand:Class), something like what we do with commands, and then we are going to set the type of the component we want to handle (`Buttons` or whichever type of `SelectMenu`)
+Then we are going to create a class that extends [`ComponentCommand`](/docs/api/ComponentCommand:Class), something like what we do with commands, and then we are going to set the type of the component we want to handle (`Button`, `MenuActionItem` or whichever type of `SelectMenu`)
 
 In this example I have created a component to reply `Hello World` to the interaction. I have set the customId of the button to `hello-world`.
 
@@ -96,3 +96,25 @@ export default class HelloWorldButton extends ComponentCommand {
 `run` doesn't have to send a new message. `ctx.update` edits the message the component lives on, so a button can change its own message in place:
 
 <ComponentUpdateDemo />
+
+## Handling overflow menu items
+
+Clicking an item inside an [overflow menu](/docs/learn/components/building-components) sends a component interaction, just like a button. Set `componentType` to `MenuActionItem` and filter by the item's custom ID. Inside the handler, `ctx.interaction` is a `MenuActionItemInteraction`, and `ctx.isMenuActionItem()` narrows a generic `ComponentContext` to it. This requires Seyfert 6.2.0 or newer.
+
+```ts showLineNumbers copy
+import { ComponentCommand, type ComponentContext } from 'seyfert';
+
+export default class CloseTicketItem extends ComponentCommand {
+  componentType = 'MenuActionItem' as const;
+
+  filter(ctx: ComponentContext<typeof this.componentType>) {
+    return ctx.customId === 'ticket/close';
+  }
+
+  async run(ctx: ComponentContext<typeof this.componentType>) {
+    return ctx.write({ content: 'Ticket closed' });
+  }
+}
+```
+
+Link items, created with `setURL()`, open their URL on the user's client and never reach a handler.
