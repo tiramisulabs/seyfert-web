@@ -27,6 +27,32 @@ const client = new Client({
 });
 ```
 
+With `Client`, the callback runs once per shard, when the shard is created, and the shard reuses that presence whenever it identifies again. An error it throws during `start()` is not caught, so startup fails.
+
+### Setting Presence with a WorkerManager
+
+When shards run in workers, set `presence` on the `WorkerManager`. It receives the shard id and the worker id, and the manager calls it every time it lets a shard identify, including re-identifies and [hot reload](/docs/learn/scaling/hot-reload) replacements:
+
+```ts twoslash title="src/manager.ts" showLineNumbers wrap
+import { ActivityType, PresenceUpdateStatus, WorkerManager } from 'seyfert';
+
+const manager = new WorkerManager({
+    mode: 'threads',
+    path: './dist/worker.js',
+    presence: (shardId, workerId) => ({
+        status: PresenceUpdateStatus.Online,
+        activities: [{
+            name: `shard ${shardId} on worker ${workerId}`,
+            type: ActivityType.Watching,
+        }],
+        since: null,
+        afk: false,
+    }),
+});
+```
+
+If the callback throws, the manager logs the error with the worker and shard and still lets the shard connect. A shard identifying for the first time connects without a presence; a shard that re-identifies keeps the presence it last identified with.
+
 ### Rendering the Bot as "Mobile"
 
 To display your bot as if it’s running on a mobile device, you can specify custom gateway properties. Here’s how:

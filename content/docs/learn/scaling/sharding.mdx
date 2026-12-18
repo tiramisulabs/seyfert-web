@@ -238,6 +238,36 @@ The callback source and `vars` cross a worker boundary. Do not close over local 
 
 From Seyfert 5.2.0, pending worker requests are registered before asynchronous transport delivery can produce a reply. A transport failure rejects the pending request instead of leaving it to wait for its response timeout. Custom adapters can also return a promise from `spawn()`; the manager waits for it before registering the worker heartbeat.
 
+`tellWorker()` rejects with the underlying error when the callback throws, when its result cannot be sent back over the transport, or when the manager cannot reach the target worker, for example `WORKER_NOT_FOUND` for an id it does not have. Only a request that gets no answer at all waits for the 60-second `WORKER_TIMEOUT`. `tellWorkers()` rejects as soon as one worker's call does.
+
+## Proxy REST through the manager
+
+With `workerProxy: true`, workers do not call Discord themselves. Each REST request is sent to the manager, and the manager's `ApiHandler` executes it and keeps every rate-limit bucket. Configure that handler with `manager.setRest()` before `start()`; its `timeout` default and `bucketSweepInterval` apply to every proxied request, and setting them on a worker's handler has no effect.
+
+```ts title="manager.ts"
+import { ApiHandler, WorkerManager } from 'seyfert';
+
+const manager = new WorkerManager({
+    mode: 'threads',
+    path: './dist/worker.js',
+    workerProxy: true,
+});
+
+manager.setRest(
+    new ApiHandler({
+        token: process.env.BOT_TOKEN!,
+        timeout: 15_000,
+    }),
+);
+
+await manager.start();
+```
+
+Per-call options behave differently across the worker boundary:
+
+- A per-call `timeout` is forwarded to the manager. The worker waits that long plus 60 seconds for the answer before rejecting with `WORKER_TIMEOUT`; without a per-call `timeout` it waits 60 seconds.
+- A `signal` stays in the worker. Aborting it rejects the caller right away, but the manager still executes the request, so it can still reach Discord.
+
 ## Reload workers without a restart
 
 From Seyfert 6.0.0, `WorkerManager.hotReload()` replaces running workers one at a time with freshly loaded code while the manager stays up. Each old worker keeps handling events until its replacement is ready. See [Rolling worker hot reload](/docs/learn/scaling/hot-reload) for the lifecycle hooks and the limits of the handoff.

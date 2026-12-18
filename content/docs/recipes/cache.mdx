@@ -76,7 +76,17 @@ client.cache.channels!.filter = (
 
 ### What gateway events write
 
-Gateway payloads fill the resources as they arrive. From Seyfert 6.0.0, the `users` and `members` resources also receive the users and members carried by interactions, messages and their mentions, reactions, typing and voice state updates, so a member who only ever ran a command can be read from the cache afterwards.
+Gateway payloads fill the resources as they arrive. From Seyfert 6.0.0, the `users` and `members` resources also receive the users and members carried by interactions, messages and their mentions, reactions, typing and voice state updates, so a member who only ever ran a command can be read from the cache afterwards. A cached ban reads its user from `users`, so banned users are written there as well; with `users` disabled, cached bans do not resolve and ban reads go to Discord.
+
+A `CHANNEL_UPDATE` replaces a channel's cached permission overwrites with the list it carries. An empty list clears them, so once a channel's last overwrite is removed, the cache holds none for it either.
+
+Threads follow Discord's thread events:
+
+- `THREAD_CREATE`, `THREAD_UPDATE` and `THREAD_DELETE` keep individual threads current.
+- `THREAD_LIST_SYNC` writes the active threads it lists into `channels` and attaches the bot's own thread member to the threads it has joined. It only adds and updates: a cached thread missing from a sync stays cached until a `THREAD_DELETE` removes it. Discord sends no `THREAD_DELETE` for the threads of a channel the bot loses access to, so those stay cached too; remove one yourself with `client.cache.channels?.remove(threadId, guildId)`.
+- `THREAD_MEMBERS_UPDATE` writes the guild members, and their users, that Discord includes with added thread members. Additions by other users only arrive with the `GuildMembers` intent. The thread's `member_count` and the added members' presences are not written, and `THREAD_MEMBER_UPDATE` writes nothing.
+
+`disabledCache` applies to these writes as to any other: with `channels`, `members` or `users` disabled, that part is skipped.
 
 From Seyfert 6.1.0, if the cache adapter throws while processing a gateway packet, Seyfert reports the failure through the event error hook and continues dispatching event listeners instead of skipping them.
 
@@ -97,7 +107,7 @@ const page = await client.members.list(guildId, { limit: 50, after: '36677919697
 const matches = await client.members.search(guildId, { query: 'soc', limit: 10 });
 ```
 
-A list call without a query still returns every cached entry of that guild.
+A list call without a query still returns every cached entry of that guild. For bans, that holds only while every cached ban's user is cached; otherwise Discord answers.
 
 | Call | The cache can answer | Default `limit` |
 | --- | --- | --- |
@@ -110,7 +120,7 @@ Seyfert requests Discord instead when the cache cannot answer:
 
 - the resource is disabled or holds no entries to page through;
 - the query uses another parameter, such as `with_counts: true` or `shard` in `guilds.list()`, or a `limit` Discord would reject;
-- an id selected for the page is missing from the cache;
+- an id selected for the page is missing from the cache, or, for bans, its user is not in the `users` resource;
 - a member search matches nothing.
 
 <Callout type="warn" title="The cache answers from what it holds">
@@ -163,7 +173,7 @@ await client.start({
 });
 ```
 
-`Guilds` delivers the `GUILD_CREATE` that seeds each count, and `GuildMembers` delivers the joins and leaves. While tracking is on, Seyfert applies the cache writes of one guild in the order its packets arrived, so a count change cannot land on a newer guild snapshot. That ordering is local to the client that receives the guild's events, including when its adapter stores data in shared storage such as Redis.
+`Guilds` delivers the `GUILD_CREATE` that seeds each count, and `GuildMembers` delivers the joins and leaves. While tracking is on, Seyfert applies a guild's snapshots (`GUILD_CREATE`, `GUILD_UPDATE` and `GUILD_DELETE`), member joins and leaves, `GUILD_MEMBER_UPDATE` and member chunks in the order their packets arrived, so a count change cannot land on a newer guild snapshot and a delayed join cannot overwrite a newer member update. Members carried by other events, such as messages, interactions, voice states and thread members, are patched without waiting for that order; if an older member snapshot lands over one of them, the `GUILD_MEMBER_UPDATE` for any change it missed follows it in order. That ordering is local to the client that receives the guild's events, including when its adapter stores data in shared storage such as Redis.
 
 ## Adapters
 

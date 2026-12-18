@@ -37,9 +37,8 @@ Let's listen to the `botReady` event as the first example:
 import { createEvent } from 'seyfert';
 
 export default createEvent({
-  // botReady is triggered when all shards and servers are ready.
-  // `once` ensures the event runs only once.
-  data: { once: true, name: 'botReady' },
+  // botReady runs once, when every shard has connected and loaded its servers.
+  data: { name: 'botReady' },
   run(user, client) {
 
     //  We can use client.logger to display messages in the console.
@@ -48,6 +47,12 @@ export default createEvent({
   }
 })
 ```
+
+`botReady` runs once per process, the first time every shard is ready. A shard that reconnects with a new session later emits `ready` and `guildsReady` again, but not `botReady`, so startup work belongs here. If a shard resumes its session while the others are still loading, `botReady` still runs once all of them are ready.
+
+With a `WorkerManager`, `botReady` runs in worker 0 once every worker is ready, and `workerShardsConnected` and `workerReady` run once in each worker. A worker the manager respawns after it misses its heartbeat, or replaces during a [hot reload](/docs/learn/scaling/hot-reload), is a new process: it runs them again, and a new worker 0 runs `botReady` again.
+
+Set `once: true` in `data` when a handler should only run the first time an event fires, for example on `ready`, which fires again whenever a shard identifies.
 
 As a second example, let's look at the `guildDelete` event emitted by Discord when a bot is removed from a server or the server is deleted:
 
