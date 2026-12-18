@@ -1,0 +1,231 @@
+---
+title: "Seyfert v6.2.0: New Message Components, Application Emojis, and Faster Cache Reads"
+description: "Overflow menus, collapsibles, color pickers and thumbnail sizes, a dedicated client.emojis.application shorter, cache reads up to an order of magnitude cheaper with opt-in structure reuse, same-tick cache writes, and fixes across REST, gateway, workers, plugin typing and TypeScript 7.1."
+date: 2026-12-18
+---
+
+**Seyfert v6.2.0** is out. The headline is support for the message and modal components Discord just added: overflow menus with menu action items, collapsibles, color pickers and thumbnail sizes. Application emojis move to their own `client.emojis.application` shorter, and reading structures from the cache is now several times cheaper, with an opt-in to reuse built structures between reads.
+
+Under the hood, every gateway packet now writes to the cache in the tick it arrives, and a contract audit fixed bugs across REST, the gateway, workers and the cache, including a process crash on repeated 502/503 responses. Plugin typing no longer hits `TS2615` cycles, and Seyfert's declarations type-check under TypeScript 7.1.
+
+A few of these changes can affect existing code, mostly custom cache adapters, code that inspects structures with `Object.keys` or spreads, and REST calls slower than 30 seconds. Check the compatibility notes at the bottom before upgrading.
+
+---
+
+## New Message Components
+
+### Overflow Menus and Menu Action Items
+
+An `OverflowMenu` is a button that opens a menu of actions. It sits in an `ActionRow` next to buttons, or as a `Section` accessory. Each action is a `MenuActionItem`; `addItems()` adds items without a header and `addGroups()` adds labelled `OverflowMenuGroup`s. `MenuActionItem.setURL()` turns an item into a link and sets the `Link` style Discord requires. A menu holds 1 to 8 groups and at most 8 items in total, and `toJSON()` throws when it doesn't.
+
+### Collapsibles
+
+A `Collapsible` groups components into 1 to 10 `CollapsibleItem`s that users expand or collapse on their own client. It goes at the top level of a components v2 message or inside a `Container`.
+
+### Thumbnail sizes
+
+`Thumbnail.setSize()` takes a `ThumbnailSize`. `LargeResponsive` is the default; `Large`, `MediumResponsive`, `Medium` and `Small` are also available.
+
+```ts
+import {
+  ActionRow, Button, Collapsible, CollapsibleItem, Container,
+  MenuActionItem, OverflowMenu, Section, TextDisplay, Thumbnail,
+} from 'seyfert';
+import { ButtonStyle, MenuActionItemStyle, MessageFlags, ThumbnailSize } from 'seyfert';
+
+const actions = new ActionRow<Button | OverflowMenu>().setComponents([
+  new Button().setCustomId('ticket/reply').setStyle(ButtonStyle.Primary).setLabel('Reply'),
+  new OverflowMenu().addItems(
+    new MenuActionItem().setCustomId('ticket/rename').setLabel('Rename'),
+    new MenuActionItem().setCustomId('ticket/close').setLabel('Close').setStyle(MenuActionItemStyle.Danger),
+  ),
+]);
+
+const header = new Section()
+  .addComponents(new TextDisplay().setContent('## Ticket #42'))
+  .setAccessory(new Thumbnail().setMedia('https://example.com/avatar.png').setSize(ThumbnailSize.Small));
+
+const history = new Collapsible().addItems(
+  new CollapsibleItem()
+    .setLabel('History')
+    .addComponents(new TextDisplay().setContent('Opened 2 days ago, 14 replies')),
+);
+
+await ctx.write({
+  components: [new Container().addComponents(header, history, actions)],
+  flags: MessageFlags.IsComponentsV2,
+});
+```
+
+### Handling menu item clicks
+
+Before 6.2.0, a click on a menu action item fell through to a plain `BaseInteraction` with no `customId` or `componentType`, so it never reached component commands or collectors. It now becomes a `MenuActionItemInteraction` and routes to component commands that declare `componentType = 'MenuActionItem'`. Collectors receive it by custom ID like a button, and `isMenuActionItem()` narrows a context or interaction to it. Link items open their URL and send no interaction.
+
+```ts
+import { ComponentCommand, type ComponentContext } from 'seyfert';
+
+export default class CloseTicketItem extends ComponentCommand {
+  componentType = 'MenuActionItem' as const;
+
+  filter(ctx: ComponentContext<typeof this.componentType>) {
+    return ctx.customId === 'ticket/close';
+  }
+
+  async run(ctx: ComponentContext<typeof this.componentType>) {
+    return ctx.write({ content: 'Ticket closed' });
+  }
+}
+```
+
+`@slipher/testing` 2.1.0 adds `bot.clickMenuItem(customId)`, which finds the item wherever the menu is nested and refuses link and disabled items, so you can test these handlers end to end. See [testing menu action items](/docs/testing/writing-tests/components#menu-action-items).
+
+### Color Pickers
+
+A `ColorPicker` lives inside a modal `Label`. `setDefault()` takes any Seyfert color, and `getColor()` reads the submitted RGB integer. Black is `0`, so compare an optional picker against `undefined` instead of checking for a truthy value.
+
+```ts
+import { ColorPicker, Label, Modal, ModalCommand, type ModalContext } from 'seyfert';
+
+const modal = new Modal()
+  .setCustomId('profile-card')
+  .setTitle('Profile card')
+  .setComponents([
+    new Label().setLabel('Accent color').setComponent(new ColorPicker().setCustomId('accent').setDefault('#5865F2')),
+  ]);
+
+export default class ProfileCardModal extends ModalCommand {
+  filter(ctx: ModalContext) {
+    return ctx.customId === 'profile-card';
+  }
+
+  async run(ctx: ModalContext) {
+    const accent = ctx.getColor('accent', true); // RGB integer, 0 is black
+    return ctx.write({ content: `#${accent.toString(16).padStart(6, '0')}` });
+  }
+}
+```
+
+The full guides are in [building components](/docs/learn/components/building-components) (overflow menus), [handling components](/docs/learn/components/handling-components#handling-overflow-menu-items), [collectors](/docs/learn/components/collectors), [components v2](/docs/learn/components/v2) (collapsibles and thumbnail sizes) and [modals](/docs/learn/components/modals) (color pickers).
+
+---
+
+## Application Emojis
+
+Application emojis used to live only on `client.applications` as `listEmojis`, `getEmoji`, `createEmoji`, `editEmoji` and `deleteEmoji`, where people looking under `client.emojis` didn't find them. Making `client.emojis.fetch()` and `create()` fall back to the application without a guild ID would have turned a missing `ctx.guildId` (in a DM or a user-installed interaction) into a silent upload to the application, so they get their own namespace instead:
+
+```ts
+const emojis = await client.emojis.application.list();
+
+const check = await client.emojis.application.create({
+  name: 'check',
+  image: { data: './assets/check.png', type: 'path' },
+});
+
+await client.emojis.application.edit(check.id, { name: 'done' });
+await client.emojis.application.delete(check.id);
+```
+
+`fetch(emojiId, force?)` rounds it out. The old `client.applications.*Emoji` methods keep working, delegate to the new shorter, and are marked `@deprecated`.
+
+This also fixes a cache scoping bug. `client.emojis.fetch(guildId, id)` and the application lookup used to read the cache by emoji ID alone, so an emoji cached for another guild, or for the application, came back under the wrong structure. Both now only return a cached emoji that belongs to that guild or to the application. See [application emojis](/docs/recipes/api-access#application-emojis).
+
+---
+
+## Faster Cache Reads
+
+6.1.0 made the cache cheap to hold. Reading it was still expensive: `MemoryAdapter` stores raw payloads and every `cache.*.get()` builds a structure, and on a read-workload pilot (1 worker, 8 shards, 7,835 guilds) computing a channel's effective `@everyone` permissions took about 69 µs on Node and 60 µs on Bun, almost all of it spent building structures. 6.2.0 removes most of that cost:
+
+- **Lazy method namespaces**: `Guild` used to allocate 12 namespaces of closures (`roles`, `channels`, `members`, `webhooks`...) per instance, and channels did the same. They are now built on first access through memoized prototype accessors.
+- **Mixins**: `Mixin` copies mixin prototype members onto the mixed class once, instead of constructing every mixin class on every instance.
+- **Key renames**: `toCamelCase`/`toSnakeCase` memoize renamed keys (capped at 4,096 entries) and `__patchThis` writes camelCased values straight onto the instance.
+- **Synchronous `MemoryAdapter` fast paths**: `get`, `bulk`, `values` and the member and message user joins read synchronously from a stock `MemoryAdapter` with stock keys, with no promise. Any other adapter or key scheme takes the generic path, so the entries a read returns don't change.
+- **Member role helpers**: `member.roles.permissions()`, `highest()`, `list()` and `sorted()` only build the member's own roles; `permissions()` builds none. For a member with 9 roles in a 233-role guild, `permissions()` drops from about 100 µs to 6.3 µs on Node and 4.2 µs on Bun.
+
+On a local microbench (400 real `GUILD_CREATE` payloads, 60k seeded reads, µs per op):
+
+| Read | Node 26 | Bun 1.4.4 |
+|---|---|---|
+| permission op | 41.1 → 5.4 | 26.0 → 4.9 |
+| `guilds.get` | 21.4 → 3.2 | 11.2 → 2.7 |
+| `channels.get` | 14.6 → 0.69 | 10.7 → 0.73 |
+| `members.get` | 3.58 → 0.94 | 3.53 → 1.12 |
+| `channels.values(guild)` | 555 → 19.8 | 395 → 23.5 |
+
+On the benchmark host pilot (Node 22.23.5 and Bun 1.4.5, n=1, identical checksums on every run), the permission op went from **14,364 to 99,785 ops/s on Node** and from **20,089 to 99,427 ops/s on Bun** at saturation, and CPU at 2,000 ops/s dropped from 22.1% to 6.7% on Node and 18.7% to 5.6% on Bun. On Bun, the transient PSS swell under sustained reads (about 460 MB of read garbage per worker) is gone. These numbers were measured before the branch was integrated with the cache ordering and contract fixes below.
+
+### Opt-in structure reuse
+
+Cheaper construction still means one build per read. `cache.structures` keeps the structure built from each entry and returns the same instance on later `get()` calls until that entry is written, patched or removed. It is **off by default**:
+
+```ts
+import { Client } from 'seyfert';
+
+const client = new Client();
+
+client.setServices({
+  cache: {
+    // or { guilds: true, roles: true } to pick resources
+    structures: true,
+  },
+});
+```
+
+It covers `guilds`, `channels`, `roles` and `overwrites`, and only applies to the built-in `MemoryAdapter` with stock keys. With it on, the local permission op goes from 5.3 to 0.94 µs on Node and from 4.5 to 0.70 µs on Bun. On the host (n=1, measured before the final rebase), a synchronous version of the permission op went from about 100k to **674k ops/s on Node** and **726k ops/s on Bun**, matching reading the raw payloads, at the cost of 127–187 MB more PSS at saturation. Writes pay a small invalidation cost only while the option is on.
+
+Reused structures are shared between readers, so mutating one is visible to everyone who reads that entry. The [cache recipe](/docs/recipes/cache#reusing-built-structures) covers what invalidates an entry and which adapters qualify.
+
+---
+
+## Cache Writes in Arrival Order
+
+Shard dispatch is fire-and-forget, so the cache phases of packets from one socket read overlap. When an event had a listener, Seyfert awaited the raw hook before writing the packet to the cache; with no listener, it wrote right away. A bot with a `guildCreate` listener could therefore lose a `CHANNEL_UPDATE` that arrived in the same tick: the channel update landed first and the `GUILD_CREATE` snapshot overwrote it, on every adapter including `MemoryAdapter`.
+
+Every packet now issues its cache write in the tick it arrives. The raw hook still reads the previous values first, collectors start before the write so they see them too, and paired writes (a channel and its overwrites, a member and its presence removal, a voice state and its member) are issued together. A failing write still doesn't silence listeners.
+
+This relies on an ordering contract that the `Adapter` interface now spells out: separate calls take effect in the order they are invoked, a read sees every write invoked before it, and only the entries inside one bulk call may be reordered. Adapters that read before patching, or send bulks in sequential chunks, break it. If you maintain a custom adapter, read [call ordering](/docs/recipes/cache#call-ordering).
+
+---
+
+## REST, Gateway, Worker and Cache Fixes
+
+A pass over the REST, gateway and cache layers against their documented contracts turned up a set of bugs reachable on default or supported opt-in paths. The two worst:
+
+- **502/503 crash**: when a request got a 502 or 503 and its retry also failed, a floating promise rejected and the process exited, on both Node and Bun.
+- **Resharding**: automatic resharding never spawned the new shard IDs on an existing worker whose range grew, so those shards stayed offline.
+
+The rest, in short:
+
+- **REST**: interaction callbacks no longer share one serial bucket for the whole bot; each REST attempt has a 30 second `timeout` (`0` disables it) and requests accept a `signal`; idle buckets are swept every `bucketSweepInterval`; 502/503 retries keep their place at the head of their bucket; and `workerProxy` forwards REST errors and binary files correctly. See [timeouts and cancellation](/docs/recipes/api-access#timeouts-and-cancellation) and [retries and rate limits](/docs/recipes/api-access#retries-and-rate-limits).
+- **Gateway and workers**: the send limiter no longer spins the CPU on an exhausted window, identify slots are granted per `max_concurrency` bucket and shared by re-identifies, rejections from payload handlers are logged instead of crashing the process, and `botReady`, `workerReady` and `workerShardsConnected` run [once per process](/docs/learn/getting-started/listening-events). `tellWorker()` rejects when the remote code throws or the worker can't be reached; see [communicating between workers](/docs/learn/scaling/sharding#communicate-between-workers).
+- **Cache, collectors and shorters**: a `CHANNEL_UPDATE` with an empty overwrite list clears the cached overwrites, `THREAD_LIST_SYNC` and `THREAD_MEMBERS_UPDATE` write what they carry, a throwing collector no longer stops the others, cached bans include their user, and nine audit-logged shorters take a trailing `reason`. See [what gateway events write](/docs/recipes/cache#what-gateway-events-write).
+
+---
+
+## Plugin Typing and TypeScript 7.1
+
+Registering a plugin whose `client` or `ctx` extension references `UsingClient` (such as `@slipher/queues`) next to another plugin failed with `TS2615: Type of property 'queues' circularly references itself in mapped type`, and `UsingClient` collapsed to `any`. `Client<true>` hit the same cycle with a single plugin. Plugin extensions are no longer wrapped in a mapped type, so `ParseClient<Client>`, `ParseClient<Client<true>>` and `Client<typeof plugins>` resolve plugin properties and `CommandContext` extensions without the cycle, and local plugin tuples still omit ambient registered plugins.
+
+TypeScript 7.1.1-rc and later reject the `APIPartialGuild`/`APIGuild` heritage cycle in Seyfert's declarations with `TS2559`. `welcome_screen` is now declared on `APIPartialGuild` directly, so both public shapes stay the same and the declarations type-check under TypeScript 7.1. Seyfert itself is now built with TypeScript 7.1.2.
+
+---
+
+## Upgrading to 6.2.0
+
+```bash
+pnpm add seyfert@6.2.0
+```
+
+Normal bot code upgrades without changes. Check these notes if you read modal values generically, maintain a cache adapter, inspect structures, or depend on REST and worker timing:
+
+- **`getInputValue()` and modals**: `getInputValue()` now skips color pickers (read them with `getColor()`), so `getInputValue(colorPickerId, true)` throws. It also no longer throws for an unchecked checkbox when `required` is `true`; `false` counts as a submitted value.
+- **Application emoji methods**: `client.applications.listEmojis()`, `getEmoji()`, `createEmoji()`, `editEmoji()` and `deleteEmoji()` are deprecated in favor of `client.emojis.application.*`. They still work. A cached emoji is only returned for the guild or application it belongs to, so a lookup that used to hit the cache across scopes now requests Discord.
+- **Adapter ordering contract**: third-party adapters must apply separate calls in invocation order. An adapter that reads before patching or chunks bulks sequentially can let a later packet land first. `@slipher/redis-adapter`'s matching fix is tracked in [tiramisulabs/extra#73](https://github.com/tiramisulabs/extra/pull/73).
+- **Method namespaces are not own enumerable fields**: `guild.roles`, `channel.messages` and the other namespaces no longer appear in `Object.keys`, `JSON.stringify` or `{ ...structure }`. Calling them works as before.
+- **Mixins no longer construct per instance**: class fields and constructor side effects of mixin classes are not applied, and mixin members live on the mixed prototype, so `Object.hasOwn(channel, 'setBitrate')` is `false` and `super.typing()` from a subclass works. `mix`/`Mixin` are not exported from the package root.
+- **`ThreadChannel.permissionOverwrites`** is always the methods object, matching its declared type, instead of the raw array when a thread payload carried one.
+- **`member.roles.*`** reads `client.roles.listRaw()`, so an override of `RoleShorter.list` is no longer consulted there.
+- **`cache.structures` is off by default**: nothing changes until you enable it. With it on, a structure returned by `get()` is shared until its entry changes, and `GUILD_DELETE` builds its guild from `raw()` so it never touches a shared instance.
+- **REST defaults**: requests time out after 30 seconds per attempt and are not retried after a timeout. Uploads that take longer need a higher `timeout` or `0`. Interaction callbacks have no concurrency cap.
+- **Readiness and workers**: `botReady` no longer fires again after a re-identify. `tellWorkers()` and `resumeShard()` reject right away with `WORKER_NOT_FOUND` instead of waiting for `WORKER_TIMEOUT`.
+- **Without the `Guilds` intent**: role reads and member permission checks go to REST instead of trusting a partial role cache.
+- **Plugin helper types**: `ExtendOf`, `ContextOf` and `MiddlewaresOf` normalize an empty plugin tuple to `{}` instead of `unknown`.

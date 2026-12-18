@@ -175,6 +175,48 @@ await client.start({
 
 `Guilds` delivers the `GUILD_CREATE` that seeds each count, and `GuildMembers` delivers the joins and leaves. While tracking is on, Seyfert applies a guild's snapshots (`GUILD_CREATE`, `GUILD_UPDATE` and `GUILD_DELETE`), member joins and leaves, `GUILD_MEMBER_UPDATE` and member chunks in the order their packets arrived, so a count change cannot land on a newer guild snapshot and a delayed join cannot overwrite a newer member update. Members carried by other events, such as messages, interactions, voice states and thread members, are patched without waiting for that order; if an older member snapshot lands over one of them, the `GUILD_MEMBER_UPDATE` for any change it missed follows it in order. That ordering is local to the client that receives the guild's events, including when its adapter stores data in shared storage such as Redis.
 
+## Reusing built structures
+
+Every `get()` on a cache resource builds a new structure (a `Guild`, a channel, a `GuildRole`...) from the stored payload. From Seyfert 6.2.0, `structures` keeps the structure built from each entry and returns the same instance on later `get()` calls until that entry changes. It is off by default.
+
+```ts twoslash
+import { Client } from 'seyfert';
+
+const client = new Client();
+
+// Every supported resource
+client.setServices({ cache: { structures: true } });
+
+// Only the resources set to true; omitted ones keep building on every read
+client.setServices({ cache: { structures: { guilds: true, roles: true, overwrites: true } } });
+```
+
+It covers `get()` on `guilds`, `channels`, `roles` and `overwrites`. Other resources, and other reads such as `values()` or `raw()`, build or return the payload on every call as before.
+
+```ts twoslash
+import type { UsingClient } from 'seyfert';
+declare const client: UsingClient;
+declare const guildId: string;
+// ---cut---
+const a = await client.cache.guilds?.get(guildId);
+const b = await client.cache.guilds?.get(guildId);
+
+a === b; // true while the cached guild is unchanged
+```
+
+A kept structure is dropped when its entry is written, patched, incremented or removed, so the next `get()` builds a fresh one from the new payload. Flushing the cache or removing a whole resource drops every kept structure of it, and so do swapping the adapter or rebuilding the cache.
+
+Reuse only applies to the built-in `MemoryAdapter`, read with the resources' stock keys. Seyfert checks this when a resource first reads from the adapter:
+
+- `LimitedMemoryAdapter`, `WorkerAdapter`, the Redis adapter and custom adapters keep building on every read.
+- So does a `MemoryAdapter` whose read or write methods are overridden, or a resource with its own key scheme (an overridden `hashId`).
+
+<Callout type="warn" title="Reused structures are shared">
+Every caller that reads the same entry gets the same instance until the entry changes, so mutating it, including its permission bit fields, is visible to every other reader. Changes that bypass the adapter's methods are not detected: mutating a payload returned by `raw()`, writing to `MemoryAdapter.buckets`, or replacing an adapter method after the first read. Replacing a `Transformers` entry only affects structures built afterwards.
+</Callout>
+
+Memory grows with the number of entries you read, up to one structure per cached entry of the enabled resources. Writes do a little more work while the option is on, because each one has to drop the kept structure for its entry.
+
 ## Adapters
 
 Seyfert allows you to provide your own adapter for the cache, which you can think of as a driver to let Seyfert use an unsupported tool. By default, Seyfert includes `MemoryAdapter` and `LimitedMemoryAdapter`, both of which operate in RAM. Additionally, Seyfert has official Redis support through the [`Redis Adapter`](https://github.com/tiramisulabs/extra/tree/main/packages/redis-adapter).
@@ -269,7 +311,7 @@ Seyfert's cache stores **values** keyed by a dotted path, plus **relationships**
 
 ### Implementing the Adapter interface
 
-Below is a complete async skeleton backed by an imaginary `storage` driver. Methods are grouped by purpose; the `bulk*` variants just loop over their single-item counterparts, and `keys`/`values`/`count`/`contains` derive from a relationship.
+Below is a complete async skeleton backed by an imaginary `storage` driver that applies commands in the order it receives them. Methods are grouped by purpose; the `bulk*` variants send every single-item call before awaiting any of them (see [Call ordering](#call-ordering)), and `keys`/`values`/`count`/`contains` derive from a relationship.
 
 ```ts twoslash
 interface SeyfertDotDev {
@@ -305,7 +347,7 @@ class MyAdapter implements Adapter {
     }
 
     async bulkSet(entries: AdapterEntry[]) {
-        for (const entry of entries) await this.set(...entry);
+        await Promise.all(entries.map(entry => this.set(...entry)));
     }
 
     // patch only overwrites the properties you pass, not the whole value
@@ -314,7 +356,7 @@ class MyAdapter implements Adapter {
     }
 
     async bulkPatch(entries: AdapterEntry[]) {
-        for (const entry of entries) await this.patch(...entry);
+        await Promise.all(entries.map(entry => this.patch(...entry)));
     }
 
     // --- Retrieving values ---
@@ -337,9 +379,7 @@ class MyAdapter implements Adapter {
     }
 
     async removeRelationship(to: string | string[]) {
-        for (const target of Array.isArray(to) ? to : [to]) {
-            await this.storage.setRemove(target);
-        }
+        await Promise.all((Array.isArray(to) ? to : [to]).map(target => this.storage.setRemove(target)));
     }
 
     // Derived helpers built on get + getToRelationship
@@ -366,12 +406,14 @@ class MyAdapter implements Adapter {
     }
 
     async bulkRemove(keys: string[]) {
-        for (const key of keys) await this.remove(key);
+        await Promise.all(keys.map(key => this.remove(key)));
     }
 
     async flush() {
-        await this.storage.flush();    // values
-        await this.storage.setFlush(); // relationships
+        await Promise.all([
+            this.storage.flush(),    // values
+            this.storage.setFlush(), // relationships
+        ]);
     }
 
     // --- scan: see below ---
@@ -389,6 +431,33 @@ class MyAdapter implements Adapter {
     }
 }
 ```
+
+#### Call ordering
+
+Gateway dispatch starts cache calls without awaiting the ones before them, so from Seyfert 6.2.0 the `Adapter` interface spells out the order an adapter has to keep:
+
+- Separate calls take effect in the order they are invoked. This covers `set`, `patch`, `bulkSet`, `bulkPatch`, `remove`, `bulkRemove`, `removeToRelationship`, `removeRelationship` and `increment`.
+- A read sees every write invoked before it, and none invoked after it.
+- Only the entries inside one bulk call may be applied concurrently or in any order.
+
+Preparation work must not let a later call overtake an earlier one. Two common ways to break the contract are reading before writing and sending a large bulk in sequential chunks:
+
+```ts
+// Breaks the contract: a set() invoked during the read can land before this write
+async patch(key: string, value: any, relationship: AdapterRelationship) {
+    const current = await this.storage.get(key);
+    await this.storage.set(key, { ...current, ...value }, relationship);
+}
+
+// Breaks the contract: a call invoked after bulkSet() can land between two chunks
+async bulkSet(entries: AdapterEntry[]) {
+    for (let i = 0; i < entries.length; i += 500) {
+        await this.storage.setMany(entries.slice(i, 500 + i));
+    }
+}
+```
+
+Send every command a method needs synchronously, before its first `await`, to a backend that runs commands in the order it receives them, such as a single Redis connection or pipeline. A merge like `patch` belongs in the backend as one atomic command (for example a Lua script) instead of a read followed by a write. `testAdapter()` does not check ordering.
 
 #### Atomic increments
 

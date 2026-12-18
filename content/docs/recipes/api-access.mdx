@@ -67,6 +67,39 @@ export default createEvent({
 
 The same goes for `client.members.addRole` and `removeRole`, `client.emojis.create`, `client.guilds.channels.create`, `client.guilds.moderation.create`, `client.webhooks.create`, `client.soundboards.create` and `edit`, and `client.channels.setVoiceStatus`, among others. Bans take it in their options instead (`member.ban({ reason })`), and so do `client.channels.edit` and `delete` (`{ guildId, reason }`).
 
+## Application emojis
+
+Application emojis belong to your application instead of a guild, and the bot can use them in any guild or DM. From Seyfert 6.2.0 they have their own shorter, `client.emojis.application`:
+
+```ts twoslash copy
+import type { UsingClient } from 'seyfert';
+declare const client: UsingClient;
+declare const emojiId: string;
+// ---cut---
+// Cached emojis when there are any, otherwise a request
+const emojis = await client.emojis.application.list();
+// Skip the cache
+const fresh = await client.emojis.application.list(true);
+
+const emoji = await client.emojis.application.fetch(emojiId);
+
+const created = await client.emojis.application.create({
+	name: 'party',
+	image: { data: 'https://example.com/party.png', type: 'url' },
+});
+
+const renamed = await client.emojis.application.edit(created.id, { name: 'celebrate' });
+await client.emojis.application.delete(renamed.id);
+```
+
+`fetch()` also takes a `force` argument to skip the cache. `create()` accepts the same image values as `client.emojis.create()`. Application emoji routes have no audit log, so these methods take no `reason`. Each call returns an `ApplicationEmoji`, whose `fetch()`, `edit()` and `delete()` go through the same shorter.
+
+`client.emojis.list()`, `fetch()`, `create()`, `edit()` and `delete()` stay guild-only and always take a guild ID; they never fall back to application emojis. From Seyfert 6.2.0, `client.emojis.fetch(guildId, emojiId)` and `client.emojis.application.fetch(emojiId)` only return a cached emoji that belongs to that guild or to the application, and otherwise request Discord.
+
+<Callout title="Deprecated application emoji methods">
+`client.applications.listEmojis()`, `getEmoji()`, `createEmoji()`, `editEmoji()` and `deleteEmoji()` still work in 6.2.0 and delegate to `client.emojis.application`, but they are deprecated. Replace them with `list()`, `fetch()`, `create()`, `edit()` and `delete()`.
+</Callout>
+
 
 # Proxy
 

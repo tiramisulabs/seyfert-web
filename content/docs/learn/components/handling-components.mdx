@@ -99,7 +99,7 @@ export default class HelloWorldButton extends ComponentCommand {
 
 ## Handling overflow menu items
 
-Clicking an item inside an [overflow menu](/docs/learn/components/building-components) sends a component interaction, just like a button. Set `componentType` to `MenuActionItem` and filter by the item's custom ID. Inside the handler, `ctx.interaction` is a `MenuActionItemInteraction`, and `ctx.isMenuActionItem()` narrows a generic `ComponentContext` to it. This requires Seyfert 6.2.0 or newer.
+Clicking an item inside an [overflow menu](/docs/learn/components/building-components) sends a component interaction, just like a button. Set `componentType` to `MenuActionItem` and filter by the item's custom ID. Inside the handler, `ctx.interaction` is a [`MenuActionItemInteraction`](/docs/api/MenuActionItemInteraction:Class), and `ctx.isMenuActionItem()` narrows a generic `ComponentContext` to it. This requires Seyfert 6.2.0 or newer.
 
 ```ts showLineNumbers copy
 import { ComponentCommand, type ComponentContext } from 'seyfert';
