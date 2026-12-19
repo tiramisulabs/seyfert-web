@@ -1,0 +1,60 @@
+{
+  "library": "seyfert",
+  "cacheProfile": "minimal",
+  "runtime": "bun-1.5-aot",
+  "execPath": "/tmp/bun-1.5.0/bun",
+  "workerExecPath": "/root/discord-bench/benchmark-aot/dist/seyfert-aot",
+  "workerMode": "binary",
+  "totalShards": 288,
+  "shardsPerWorker": 8,
+  "workerCount": 36,
+  "waveSize": 2,
+  "waveIntervalMs": 5000,
+  "intents": 53608191,
+  "reason": "duration_complete",
+  "elapsedMs": 840086,
+  "bootTimeMs": 95046,
+  "allFinishedAtMs": 840086,
+  "crashedWorkers": 0,
+  "maxGuildsCached": 281374,
+  "boot": {
+    "peakPssBytes": 1278354432,
+    "peakRssBytes": 2454675456,
+    "peakCpuPct": 46.2,
+    "maxElLagP99Ms": 10.86
+  },
+  "steady": {
+    "samples": 150,
+    "avgPssBytes": 1288326007,
+    "p95PssBytes": 1293123584,
+    "finalPssBytes": 1290887168,
+    "avgRssBytes": 2467201324,
+    "avgHeapUsedBytes": 602978609,
+    "avgCpuPct": 13,
+    "avgElLagP99Ms": 10.8
+  },
+  "overall": {
+    "peakPssBytes": 1295607808,
+    "peakRssBytes": 2475044864,
+    "peakHeapUsedBytes": 604923761,
+    "peakCpuPct": 46.2,
+    "maxElLagP99Ms": 10.9
+  },
+  "replayer": {
+    "uptime_ms": 840098,
+    "connected_shards": 288,
+    "identified_total": 288,
+    "burst_done_shards": 288,
+    "finished_shards": 288,
+    "events_sent": 349040,
+    "bytes_sent": 9192254494,
+    "resumes_total": 0,
+    "invalid_sessions": 0,
+    "zombie_timeouts": 0,
+    "unexpected_rest": 0,
+    "op8_requests": 0,
+    "compress_modes": {
+      "none": 288
+    }
+  }
+}

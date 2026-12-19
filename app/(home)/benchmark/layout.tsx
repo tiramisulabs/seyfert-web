@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 export const metadata: Metadata = {
     title: "288-Shard Benchmark | Seyfert",
     description:
-        "Seyfert 6.1, Detritus, Eris, Oceanic, and discord.js replaying the same 288-shard, 281,374-guild production capture across 36 workers on Node.js 22 and Bun 1.4.",
+        "Seyfert (including first-class Bun 1.5 AOT), Detritus, Eris, Oceanic, and discord.js replaying the same 288-shard, 281,374-guild production capture across 36 workers on Node.js 22, Bun 1.4, and Bun 1.5 AOT.",
     alternates: { canonical: "/benchmark" },
 };
 
