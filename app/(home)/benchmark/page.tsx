@@ -76,8 +76,8 @@ const DATASET_LOADERS: Record<
 
 // Seyfert owns --brand-indigo and --brand-purple (AOT); competitors take distinct non-brand hues.
 const LIBRARIES = {
-  seyfert_aot: { name: "Seyfert AOT", version: "6.2.0 · Bun 1.5", color: "purple" },
-  seyfert: { name: "Seyfert", version: "6.2.0", color: "indigo" },
+  seyfert_aot: { name: "Seyfert AOT", version: "6.2.1 · Bun 1.5", color: "purple" },
+  seyfert: { name: "Seyfert", version: "6.2.1", color: "indigo" },
   detritus_client: { name: "Detritus", version: "1.0.0-rc.1", color: "orange" },
   eris: { name: "Eris", version: "0.18.0", color: "pink" },
   oceanic_js: { name: "Oceanic", version: "1.15.0", color: "emerald" },
@@ -169,7 +169,7 @@ const COMPACT_RUN = [
   ["Workload", "288 shards (36 workers × 8) · 281,374 guilds · 349,040 events (8.56 GB)"],
   ["Replay", "Deterministic Go gateway · 18-wave boot (95s) + 10m steady · Node 22.23, Bun 1.4.5 & Bun 1.5.0 AOT"],
   ["Runs", "One 14m run per runtime and cache profile · measures holding the cache, not reading it"],
-  ["Versions", ["Seyfert 6.2.0 (AOT + Parity)", "Detritus 1.0.0-rc.1", "Eris 0.18.0", "Oceanic 1.15.0", "discord.js 14.28.1"]],
+  ["Versions", ["Seyfert 6.2.1 (AOT + Parity)", "Detritus 1.0.0-rc.1", "Eris 0.18.0", "Oceanic 1.15.0", "discord.js 14.28.1"]],
 ] as const;
 
 const METHODOLOGY_DETAILS = [

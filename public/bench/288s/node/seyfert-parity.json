@@ -1,7 +1,7 @@
 {
   "library": "seyfert",
   "name": "Seyfert",
-  "version": "6.2.0",
+  "version": "6.2.1",
   "runtime": "node",
   "cacheProfile": "parity",
   "bootTimeSec": 95,

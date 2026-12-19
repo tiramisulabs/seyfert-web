@@ -7,10 +7,6 @@ import { Files, File, Folder } from '@/components/ui/fileTree.tsx';
 
 `bun seyfert compile` reads `locations` from your `seyfert.config.*` file so Bun can bundle your commands, components, events, and language files alongside the config. You can keep `new Client()` and let Seyfert generate the imports.
 
-<Callout type="warn" title="Development build">
-Seyfert 6.2.0 doesn't include the Bun CLI. Run `bun add seyfert@dev` to install the development build before following this guide.
-</Callout>
-
 ## Quick start
 
 With Bun 1.5+, compile from your project root. The example below only needs `BOT_TOKEN` in the environment when you run `./bot`.

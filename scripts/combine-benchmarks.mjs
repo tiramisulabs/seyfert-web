@@ -8,12 +8,12 @@ const publicRoot = path.join(root, "public", "bench", "288s");
 const RUNTIMES = ["node", "bun"];
 const PROFILES = ["minimal", "parity"];
 const LIBRARIES = [
-  { key: "seyfert", filePrefix: "seyfert", name: "Seyfert", version: "6.1.0", parityVersion: "6.2.0" },
+  { key: "seyfert", filePrefix: "seyfert", name: "Seyfert", version: "6.1.0", parityVersion: "6.2.1" },
   {
     key: "seyfert_aot",
     filePrefix: "seyfert",
     name: "Seyfert AOT",
-    version: "6.2.0 · Bun 1.5",
+    version: "6.2.1 · Bun 1.5",
     runtimes: ["bun"],
     rawRuntime: "bun-1.5-aot",
   },
