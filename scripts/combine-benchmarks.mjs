@@ -8,7 +8,15 @@ const publicRoot = path.join(root, "public", "bench", "288s");
 const RUNTIMES = ["node", "bun"];
 const PROFILES = ["minimal", "parity"];
 const LIBRARIES = [
-  { key: "seyfert", filePrefix: "seyfert", name: "Seyfert", version: "6.1.0" },
+  { key: "seyfert", filePrefix: "seyfert", name: "Seyfert", version: "6.1.0", parityVersion: "6.2.1" },
+  {
+    key: "seyfert_aot",
+    filePrefix: "seyfert",
+    name: "Seyfert AOT",
+    version: "6.2.1 · Bun 1.5",
+    runtimes: ["bun"],
+    rawRuntime: "bun-1.5-aot",
+  },
   { key: "detritus_client", filePrefix: "detritus-client", name: "Detritus", version: "1.0.0-rc.1" },
   { key: "eris", filePrefix: "eris", name: "Eris", version: "0.18.0" },
   { key: "oceanic_js", filePrefix: "oceanic_js", name: "Oceanic", version: "1.15.0" },
@@ -40,13 +48,16 @@ for (const runtime of RUNTIMES) {
 
   for (const profile of PROFILES) {
     for (const lib of LIBRARIES) {
+      if (lib.runtimes && !lib.runtimes.includes(runtime)) continue;
       // discord.js cannot disable channels or roles, so its minimal run IS the parity run.
       const useParityFile = profile === "parity" && lib.key !== "discord_js";
       const fileSuffix = useParityFile ? "-parity" : "";
       const outSuffix = profile === "parity" ? "-parity" : "";
+      const sourceRuntime = lib.rawRuntime ?? runtime;
+      const version = profile === "parity" && lib.parityVersion ? lib.parityVersion : lib.version;
 
-      const jsonlPath = path.join(rawRoot, runtime, `${lib.filePrefix}-288s-8spw${fileSuffix}.jsonl`);
-      const summaryPath = path.join(rawRoot, runtime, `${lib.filePrefix}-288s-8spw${fileSuffix}.summary.json`);
+      const jsonlPath = path.join(rawRoot, sourceRuntime, `${lib.filePrefix}-288s-8spw${fileSuffix}.jsonl`);
+      const summaryPath = path.join(rawRoot, sourceRuntime, `${lib.filePrefix}-288s-8spw${fileSuffix}.summary.json`);
 
       const rawLines = (await fs.readFile(jsonlPath, "utf8"))
         .split("\n")
@@ -84,7 +95,7 @@ for (const runtime of RUNTIMES) {
       const output = {
         library: lib.key,
         name: lib.name,
-        version: lib.version,
+        version,
         runtime,
         cacheProfile: profile,
         bootTimeSec: Math.round((summary.bootTimeMs ?? 95000) / 1000),
