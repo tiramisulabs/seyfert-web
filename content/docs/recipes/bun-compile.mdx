@@ -147,6 +147,28 @@ bun seyfert compile ./src/index.ts --compile-autoload-dotenv --outfile bot
 If the executable throws `INVALID_TOKEN`, check that `BOT_TOKEN` is set where you launch it. If you use `.env`, check the working directory and, for AOT, the `--compile-autoload-dotenv` flag.
 </Callout>
 
+## When startup stalls with top-level `await`
+
+You can keep `await client.start()` at the top level. If a bundled handler imports the entry point, even indirectly, the two modules can end up waiting for each other. The entry point waits for Seyfert to load the handler, and the handler waits for the entry point to finish.
+
+After three seconds, Seyfert lists the bundled imports still pending and keeps waiting. A slow import can also trigger this warning. If an import fails, Seyfert logs its path and rethrows the original error.
+
+Use the client passed to your event when possible. If several modules need to import the client, create it in a separate file and import it from there.
+
+```ts title="src/client.ts" copy
+import { Client } from 'seyfert';
+
+export const client = new Client();
+```
+
+```ts title="src/index.ts" copy
+import { client } from './client';
+
+await client.start();
+```
+
+An event in `src/events/ready.ts` can now import `client` from `../client`. Moving startup into a function and calling `await main()` at the top level still leaves the entry point waiting.
+
 ## Nested `@AutoLoad()` and reload limits
 
 - **Nested `@AutoLoad()` works in the binary.** Seyfert preserves each bundled file's path relative to the project root and scopes `@AutoLoad()` subcommands to the parent command's directory — including nested subdirectories — without reading the filesystem at runtime. Sibling prefixes such as `admin/` and `administrator/` stay isolated.
