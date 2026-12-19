@@ -74,8 +74,8 @@ await client.start();
   </Tab>
 </Tabs>
 
-- **Default entry point** — Omit the entry file (`bun seyfert compile`) to use Bun's default entry point, such as `"module"` or `"main"` in `package.json`.
-- **Optional shortcut** — Add `"compile": "seyfert compile"` under `scripts` in `package.json` to run `bun compile --outfile bot`. The wrapper passes `--no-script` to Bun to avoid recursion.
+- **Default entry point** — For this layout, set `"module": "./src/index.ts"` in `package.json` if you want to omit the entry file and run `bun seyfert compile --outfile bot`. Bun also checks `bin`, `main` and root-level index files.
+- **Optional shortcut on Bun 1.5+** — Add `"compile": "seyfert compile"` under `scripts` in `package.json` to run `bun compile ./src/index.ts --outfile bot`. On Bun 1.4 use `bun seyfert build --compile` with an explicit entry file.
 
 ## Bun versions and compilation modes
 
@@ -108,7 +108,22 @@ flowchart TD
     end
 ```
 
-Seyfert collects `.ts` and `.js` files (excluding `.d.ts`) from `commands`, `components`, `events`, and `langs`. Languages also support `.json`. The wrapper writes a temporary module with lazy imports and removes it when Bun finishes compiling.
+Seyfert generates lazy imports for JavaScript and TypeScript modules under the configured directories. Bun bundles these files, and the wrapper removes the temporary module after compilation.
+
+| Files | When Seyfert loads them |
+| --- | --- |
+| `.ts` and `.js` | By default for commands, components, events and languages |
+| `.json` | By default for languages |
+| `.mts`, `.cts`, `.mjs`, `.cjs`, `.tsx`, `.jsx` | When your handler's `filter` accepts them |
+
+For example, to include `.mts` commands alongside the defaults, set the filter before `client.start()`.
+
+```ts copy
+const defaultFilter = client.commands.filter;
+client.commands.filter = path => defaultFilter(path) || path.endsWith('.mts');
+```
+
+Declaration files are excluded. Filters run when the bot loads handlers, so every bundled module must still compile.
 
 ## Config lifecycle, tokens, and `.env`
 
@@ -122,14 +137,14 @@ Your `seyfert.config.*` executes **twice**.
 
 ### Loading `.env` in an AOT executable
 
-By default, a Bun AOT executable does **not** autoload `.env` from its working directory. Set the variables in the runtime environment or opt in to `.env` loading when compiling.
+Regular Bun executables load `.env` from the working directory by default. AOT executables skip it by default. Set variables in the runtime environment or opt in when compiling an AOT executable.
 
 ```bash copy
 bun seyfert compile ./src/index.ts --compile-autoload-dotenv --outfile bot
 ```
 
 <Callout type="note" title="Missing token at startup">
-If a bundled Bun executable starts without a token, Seyfert throws `SeyfertError` with code `INVALID_TOKEN` reminding you to set it in the runtime environment or compile with `--compile-autoload-dotenv`.
+If the executable throws `INVALID_TOKEN`, check that `BOT_TOKEN` is set where you launch it. If you use `.env`, check the working directory and, for AOT, the `--compile-autoload-dotenv` flag.
 </Callout>
 
 ## Nested `@AutoLoad()` and reload limits
@@ -158,7 +173,7 @@ await Bun.build({
 
 ### Custom `getRC` with `client.options.modules`
 
-When `getRC` returns your config, the client skips config file discovery. Supply lazy imports (`HandlerModules`) through `modules`. If your project has no `seyfert.config.*`, compile this example directly with `bun compile ./src/index.ts --outfile bot` on Bun 1.5+. The Seyfert wrapper requires a config file at build time.
+When `getRC` returns your config, the client skips config file discovery. Supply lazy imports (`HandlerModules`) through `modules`. If your project has no `seyfert.config.*`, compile this example directly with `bun compile --no-script ./src/index.ts --outfile bot` on Bun 1.5+. The Seyfert wrapper requires a config file at build time.
 
 ```ts title="src/index.ts" copy
 import { Client } from 'seyfert';
