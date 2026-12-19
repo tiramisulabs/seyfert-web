@@ -8,6 +8,8 @@ import detritus from "@/public/bench/288s/node/detritus_client.json";
 import eris from "@/public/bench/288s/node/eris.json";
 import oceanic from "@/public/bench/288s/node/oceanic_js.json";
 import discord from "@/public/bench/288s/node/discord_js.json";
+import bunSeyfertAot from "@/public/bench/288s/bun/seyfert_aot.json";
+import bunDiscord from "@/public/bench/288s/bun/discord_js.json";
 
 // Luminosity, read like an instrument: spectrometer-style plot of steady-state
 // median PSS across 288 shards (36 workers × 8, 281,374 guilds) on Node.js 22.
@@ -22,6 +24,7 @@ const BARS = [
 
 const MAX = 25 * 1024; // 25 GB ceiling, in MB
 const MULTIPLIER = (discord.steadyMedian.pss / seyfert.steadyMedian.pss).toFixed(2);
+const AOT_MULTIPLIER = (bunDiscord.steadyMedian.pss / bunSeyfertAot.steadyMedian.pss).toFixed(1);
 const TICKS = [0, 5, 10, 15, 20, 25] as const;
 
 export function BenchTeaser() {
@@ -115,6 +118,19 @@ export function BenchTeaser() {
                         className="underline-offset-2 hover:text-[var(--text-bright)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)]"
                     >
                         RAW DATA ↗
+                    </Link>
+                </div>
+
+                <div className={`${GeistMono.className} mt-2 flex flex-wrap items-center gap-3 text-[10px] tracking-[0.16em] text-[var(--text-dim)]`}>
+                    <span className="text-[var(--brand-purple)]">◆ FIRST-CLASS BUN AOT</span>
+                    <span>
+                        {formatMemoryMb(bunSeyfertAot.steadyMedian.pss)} ON BUN 1.5 AOT ({AOT_MULTIPLIER}× LIGHTER THAN DISCORD.JS)
+                    </span>
+                    <Link
+                        href="/docs/recipes/bun-compile"
+                        className="underline-offset-2 hover:text-[var(--text-bright)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-purple)]"
+                    >
+                        BUN SEYFERT COMPILE ↗
                     </Link>
                 </div>
 

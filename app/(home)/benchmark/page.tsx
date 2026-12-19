@@ -18,12 +18,17 @@ import nodeDetritus from "@/public/bench/288s/node/detritus_client-parity.json";
 import nodeEris from "@/public/bench/288s/node/eris-parity.json";
 import nodeOceanic from "@/public/bench/288s/node/oceanic_js-parity.json";
 import nodeDiscord from "@/public/bench/288s/node/discord_js-parity.json";
+import bunSeyfertAotMinimal from "@/public/bench/288s/bun/seyfert_aot.json";
+import bunSeyfertAotParity from "@/public/bench/288s/bun/seyfert_aot-parity.json";
+import bunDiscordMinimal from "@/public/bench/288s/bun/discord_js.json";
 
 type RuntimeKey = "node" | "bun";
 type CacheProfileKey = "minimal" | "parity";
 type MetricKey = "pss" | "rss" | "heapUsed" | "cpu" | "lagP99";
-type LibraryKey = "seyfert" | "detritus_client" | "eris" | "oceanic_js" | "discord_js";
-type RuntimeData = Record<LibraryKey, Bench288Dataset>;
+type BaseLibraryKey = "seyfert" | "detritus_client" | "eris" | "oceanic_js" | "discord_js";
+type LibraryKey = "seyfert_aot" | BaseLibraryKey;
+type RuntimeData = Record<BaseLibraryKey, Bench288Dataset> &
+  Partial<Record<"seyfert_aot", Bench288Dataset>>;
 
 const INITIAL_NODE_PARITY: RuntimeData = {
   seyfert: nodeSeyfert as Bench288Dataset,
@@ -35,7 +40,7 @@ const INITIAL_NODE_PARITY: RuntimeData = {
 
 const DATASET_LOADERS: Record<
   `${RuntimeKey}:${CacheProfileKey}`,
-  Record<LibraryKey, () => Promise<{ default: unknown }>>
+  Partial<Record<LibraryKey, () => Promise<{ default: unknown }>>>
 > = {
   "node:minimal": {
     seyfert: () => import("@/public/bench/288s/node/seyfert.json"),
@@ -52,36 +57,56 @@ const DATASET_LOADERS: Record<
     discord_js: async () => ({ default: nodeDiscord }),
   },
   "bun:minimal": {
+    seyfert_aot: async () => ({ default: bunSeyfertAotMinimal }),
     seyfert: () => import("@/public/bench/288s/bun/seyfert.json"),
     detritus_client: () => import("@/public/bench/288s/bun/detritus_client.json"),
     eris: () => import("@/public/bench/288s/bun/eris.json"),
     oceanic_js: () => import("@/public/bench/288s/bun/oceanic_js.json"),
-    discord_js: () => import("@/public/bench/288s/bun/discord_js.json"),
+    discord_js: async () => ({ default: bunDiscordMinimal }),
   },
   "bun:parity": {
+    seyfert_aot: async () => ({ default: bunSeyfertAotParity }),
     seyfert: () => import("@/public/bench/288s/bun/seyfert-parity.json"),
     detritus_client: () => import("@/public/bench/288s/bun/detritus_client-parity.json"),
     eris: () => import("@/public/bench/288s/bun/eris-parity.json"),
     oceanic_js: () => import("@/public/bench/288s/bun/oceanic_js-parity.json"),
-    discord_js: () => import("@/public/bench/288s/bun/discord_js-parity.json"),
+    discord_js: async () => ({ default: bunDiscordMinimal }),
   },
 };
 
-// Seyfert owns --brand-indigo; competitors take distinct non-brand hues.
+// Seyfert owns --brand-indigo and --brand-purple (AOT); competitors take distinct non-brand hues.
 const LIBRARIES = {
-  seyfert: { name: "Seyfert", version: "6.1.0", color: "indigo" },
+  seyfert_aot: { name: "Seyfert AOT", version: "6.2.1 · Bun 1.5", color: "purple" },
+  seyfert: { name: "Seyfert", version: "6.2.1", color: "indigo" },
   detritus_client: { name: "Detritus", version: "1.0.0-rc.1", color: "orange" },
   eris: { name: "Eris", version: "0.18.0", color: "pink" },
   oceanic_js: { name: "Oceanic", version: "1.15.0", color: "emerald" },
   discord_js: { name: "discord.js", version: "14.28.1", color: "sky" },
 } as const;
 
-const ALL_LIBRARIES = Object.keys(LIBRARIES) as LibraryKey[];
+const NODE_LIBRARIES: LibraryKey[] = ["seyfert", "detritus_client", "eris", "oceanic_js", "discord_js"];
+const BUN_LIBRARIES: LibraryKey[] = [
+  "seyfert_aot",
+  "seyfert",
+  "detritus_client",
+  "eris",
+  "oceanic_js",
+  "discord_js",
+];
 
 const RUNTIMES: Record<RuntimeKey, string> = {
   node: "Node.js 22",
-  bun: "Bun 1.4",
+  bun: "Bun 1.4 / 1.5 AOT",
 };
+
+const AOT_MINIMAL_VS_DISCORD = (
+  bunDiscordMinimal.steadyMedian.pss / bunSeyfertAotMinimal.steadyMedian.pss
+).toFixed(1);
+const AOT_PARITY_VS_DISCORD = (
+  bunDiscordMinimal.steadyMedian.pss / bunSeyfertAotParity.steadyMedian.pss
+).toFixed(2);
+const AOT_PARITY_DELTA_VS_NODE_MB =
+  nodeSeyfert.steadyMedian.pss - bunSeyfertAotParity.steadyMedian.pss;
 
 const CACHE_PROFILES: Record<CacheProfileKey, string> = {
   parity: "Same cache",
@@ -142,9 +167,9 @@ const BENCH_SOURCE = "https://github.com/tiramisulabs/benchmark";
 // Compact header summary so the interactive chart lands above the fold.
 const COMPACT_RUN = [
   ["Workload", "288 shards (36 workers × 8) · 281,374 guilds · 349,040 events (8.56 GB)"],
-  ["Replay", "Deterministic Go gateway · 18-wave boot (95s) + 10m steady · Node 22.23 & Bun 1.4.5"],
+  ["Replay", "Deterministic Go gateway · 18-wave boot (95s) + 10m steady · Node 22.23, Bun 1.4.5 & Bun 1.5.0 AOT"],
   ["Runs", "One 14m run per runtime and cache profile · measures holding the cache, not reading it"],
-  ["Versions", ["Seyfert 6.1.0", "Detritus 1.0.0-rc.1", "Eris 0.18.0", "Oceanic 1.15.0", "discord.js 14.28.1"]],
+  ["Versions", ["Seyfert 6.2.1 (AOT + Parity)", "Detritus 1.0.0-rc.1", "Eris 0.18.0", "Oceanic 1.15.0", "discord.js 14.28.1"]],
 ] as const;
 
 const METHODOLOGY_DETAILS = [
@@ -153,6 +178,8 @@ const METHODOLOGY_DETAILS = [
   ["Intents & wire", "Intents 53608191 (all standard + GUILD_MEMBERS + MESSAGE_CONTENT) · compress: none (omits zlib/zstd inflate overhead)"],
   ["Minimal profile", "Guilds only across Seyfert, Detritus (1.0.0-rc.1 beta), Eris (trims sub-caches on guildCreate), and Oceanic; discord.js cannot disable channels (~10.8M) or roles (~10.1M)"],
   ["Same cache profile", "Guilds + channels + roles + permission overwrites enabled identically on all five libraries"],
+  ["Bun 1.5 AOT", "Seyfert is the only benchmarked library with first-class Bun AOT support (`bun seyfert compile ./src/seyfert.ts --outfile ./dist/seyfert-aot` — 83 MB native binary, 0.86s build). A Bun 1.5.0 JIT minimal reference run (1.77 GB PSS, 61.8% boot CPU) isolates the AOT gain at -31.9% PSS and -25.2% boot CPU"],
+  ["Bun 1.5 lag floor", "In Bun 1.5.0, node:perf_hooks monitorEventLoopDelay({ resolution: 10 }) reports a +10 ms baseline floor on both JIT (10.80 ms steady) and AOT (10.80–10.81 ms steady), matching Bun 1.4.5's 0.81–0.82 ms steady lag once the 10 ms floor is accounted for"],
   ["Configuration", "Each library runs its built-in cache with only its documented on/off toggles. Seyfert uses the stock MemoryAdapter with no custom filters or cache resources: the out-of-the-box setup, not a tuned one"],
   ["Raw vs built", "Seyfert keeps raw API payloads in MemoryAdapter and builds structures on each cache read; the other libraries store built objects. No read workload runs here, so that read-time cost is not measured"],
   ["Scope & units", "Base-2 memory units (1 GB = 1024 MB) · 14m replay (95s boot + 10m steady), 0 REST calls, 0 disconnects/resumes"],
@@ -181,8 +208,10 @@ function libraryCardSubline({
 }): string {
   if (bootPeak !== null) {
     const label = metric === "lagP99" ? "Boot worst" : "Boot peak";
-    return `${label}: ${formatMetricValue(bootPeak, METRICS[metric].unit)}`;
+    const suffix = key === "seyfert_aot" && metric === "lagP99" ? "*" : "";
+    return `${label}: ${formatMetricValue(bootPeak, METRICS[metric].unit)}${suffix}`;
   }
+  if (key === "seyfert_aot") return `${ratio.toFixed(2)}× Bun 1.4 Seyfert`;
   if (key === "seyfert") return "Baseline";
   if (key === "discord_js" && profile === "minimal") return "Channels + roles forced";
   return `${ratio.toFixed(2)}× Seyfert`;
@@ -236,7 +265,7 @@ export default function Page() {
   const [runtimeData, setRuntimeData] = useState<RuntimeData>(INITIAL_NODE_PARITY);
   const [loadedKey, setLoadedKey] = useState<`${RuntimeKey}:${CacheProfileKey}`>("node:parity");
   const [isLoading, setIsLoading] = useState(false);
-  const [selectedLibraries, setSelectedLibraries] = useState<LibraryKey[]>(ALL_LIBRARIES);
+  const [selectedLibraries, setSelectedLibraries] = useState<LibraryKey[]>(BUN_LIBRARIES);
   const [focusKey, setFocusKey] = useState<LibraryKey | null>(null);
 
   useEffect(() => {
@@ -270,39 +299,65 @@ export default function Page() {
     };
   }, [runtime, cacheProfile]);
 
-  // Re-enable all 5 series when switching to Same cache so nothing stays hidden from a Minimal zoom.
+  const [loadedRuntime, loadedProfile] = loadedKey.split(":") as [RuntimeKey, CacheProfileKey];
+  const availableLibraries = useMemo(
+    () => (loadedRuntime === "bun" && runtimeData.seyfert_aot ? BUN_LIBRARIES : NODE_LIBRARIES),
+    [loadedRuntime, runtimeData],
+  );
+  const activeSelectedLibraries = useMemo(() => {
+    const filtered = selectedLibraries.filter((key) => availableLibraries.includes(key));
+    return filtered.length > 0 ? filtered : availableLibraries;
+  }, [availableLibraries, selectedLibraries]);
+
+  // Re-enable all series when switching to Same cache so nothing stays hidden from a Minimal zoom.
   const handleCacheProfileChange = (next: CacheProfileKey) => {
     setCacheProfile(next);
     if (next === "parity") {
-      setSelectedLibraries(ALL_LIBRARIES);
+      setSelectedLibraries(BUN_LIBRARIES);
     }
+  };
+
+  const inspectBunAot = () => {
+    setRuntime("bun");
+    setSelectedLibraries((current) =>
+      current.includes("seyfert_aot") ? current : ["seyfert_aot", ...current],
+    );
   };
 
   const chartData = useMemo(() => {
     const baseTimes = runtimeData.seyfert.timeSec;
-    return baseTimes.map((timeSec, index) => ({
-      time: timeSec,
-      timeLabel: formatElapsedSec(timeSec),
-      seyfert: runtimeData.seyfert[metric][index] ?? runtimeData.seyfert[metric].at(-1) ?? 0,
-      detritus_client:
-        runtimeData.detritus_client[metric][index] ?? runtimeData.detritus_client[metric].at(-1) ?? 0,
-      eris: runtimeData.eris[metric][index] ?? runtimeData.eris[metric].at(-1) ?? 0,
-      oceanic_js: runtimeData.oceanic_js[metric][index] ?? runtimeData.oceanic_js[metric].at(-1) ?? 0,
-      discord_js: runtimeData.discord_js[metric][index] ?? runtimeData.discord_js[metric].at(-1) ?? 0,
-    }));
-  }, [metric, runtimeData]);
+    return baseTimes.map((timeSec, index) => {
+      const row: Record<string, number | string> = {
+        time: timeSec,
+        timeLabel: formatElapsedSec(timeSec),
+      };
+      for (const key of availableLibraries) {
+        const ds = runtimeData[key];
+        if (ds) {
+          row[key] = ds[metric][index] ?? ds[metric].at(-1) ?? 0;
+        }
+      }
+      return row as Record<string, unknown> & { time: number; timeLabel: string };
+    });
+  }, [availableLibraries, metric, runtimeData]);
 
   const medians = useMemo(() => {
-    const entries = ALL_LIBRARIES.map((key) => ({
-      key,
-      value: runtimeData[key].steadyMedian[metric],
-      bootPeak:
-        metric === "cpu"
-          ? runtimeData[key].bootPeak.cpu
-          : metric === "lagP99"
-            ? runtimeData[key].bootPeak.lagP99
-            : null,
-    }));
+    const entries = availableLibraries
+      .map((key) => {
+        const ds = runtimeData[key];
+        if (!ds) return null;
+        return {
+          key,
+          value: ds.steadyMedian[metric],
+          bootPeak:
+            metric === "cpu"
+              ? ds.bootPeak.cpu
+              : metric === "lagP99"
+                ? ds.bootPeak.lagP99
+                : null,
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
     const seyfert = entries.find((entry) => entry.key === "seyfert")!.value;
     return entries
       .map((entry) => ({
@@ -315,13 +370,15 @@ export default function Page() {
         }
         return left.value - right.value;
       });
-  }, [metric, runtimeData]);
+  }, [availableLibraries, metric, runtimeData]);
 
   const orderedLibraries = useMemo(() => {
-    return [...selectedLibraries].sort(
-      (left, right) => runtimeData[right].steadyMedian[metric] - runtimeData[left].steadyMedian[metric],
+    return [...activeSelectedLibraries].sort(
+      (left, right) =>
+        (runtimeData[right]?.steadyMedian[metric] ?? 0) -
+        (runtimeData[left]?.steadyMedian[metric] ?? 0),
     );
-  }, [metric, runtimeData, selectedLibraries]);
+  }, [activeSelectedLibraries, metric, runtimeData]);
 
   const chartConfig = useMemo(
     () =>
@@ -335,31 +392,35 @@ export default function Page() {
   );
 
   const tableRows = useMemo(() => {
-    return ALL_LIBRARIES.map((key) => ({ key, ds: runtimeData[key] })).sort(
-      (a, b) => a.ds.steadyMedian.pss - b.ds.steadyMedian.pss,
-    );
-  }, [runtimeData]);
+    return availableLibraries
+      .map((key) => {
+        const ds = runtimeData[key];
+        return ds ? { key, ds } : null;
+      })
+      .filter((row): row is { key: LibraryKey; ds: Bench288Dataset } => row !== null)
+      .sort((a, b) => a.ds.steadyMedian.pss - b.ds.steadyMedian.pss);
+  }, [availableLibraries, runtimeData]);
 
   const toggleLibrary = (key: LibraryKey) => {
     setSelectedLibraries((current) => {
-      if (!current.includes(key)) return [...current, key];
-      if (current.length === 1) return current;
+      const visible = current.filter((item) => availableLibraries.includes(item));
+      if (!visible.includes(key)) return [...current, key];
+      if (visible.length === 1) return current;
       const next = current.filter((item) => item !== key);
       if (focusKey === key) setFocusKey(null);
       return next;
     });
   };
 
-  const [loadedRuntime, loadedProfile] = loadedKey.split(":") as [RuntimeKey, CacheProfileKey];
-  const discordSelected = selectedLibraries.includes("discord_js");
+  const discordSelected = activeSelectedLibraries.includes("discord_js");
   const isZoomedWithoutDiscord =
-    !discordSelected && selectedLibraries.length === ALL_LIBRARIES.length - 1;
+    !discordSelected && activeSelectedLibraries.length === availableLibraries.length - 1;
 
   const toggleZoomWithoutDiscord = () => {
     if (isZoomedWithoutDiscord) {
-      setSelectedLibraries(ALL_LIBRARIES);
+      setSelectedLibraries(BUN_LIBRARIES);
     } else {
-      setSelectedLibraries(ALL_LIBRARIES.filter((k) => k !== "discord_js"));
+      setSelectedLibraries(BUN_LIBRARIES.filter((k) => k !== "discord_js"));
       if (focusKey === "discord_js") setFocusKey(null);
     }
   };
@@ -416,6 +477,53 @@ export default function Page() {
           </div>
         </section>
 
+        <section className="mt-6 border-t border-b border-white/10 py-4">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 font-mono text-[10px] tracking-[0.16em] text-[var(--brand-purple)] uppercase">
+                <span aria-hidden className="size-2 rounded-sm bg-[var(--brand-purple)]" />
+                FIRST-CLASS BUN 1.5 AOT · ONLY BENCHMARKED FRAMEWORK WITH NATIVE AOT COMPILATION
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-dim)] sm:text-[13px]">
+                <code className="font-mono text-[var(--text-bright)]">bun seyfert compile</code> bundles config,
+                commands, components, events, and locales into an 83 MB native binary (0.86s build) — cutting minimal
+                PSS to{" "}
+                <span className="font-mono font-medium text-[var(--text-bright)]">
+                  {formatMemoryMb(bunSeyfertAotMinimal.steadyMedian.pss)}
+                </span>{" "}
+                ({AOT_MINIMAL_VS_DISCORD}× lighter than discord.js) and full-parity PSS to{" "}
+                <span className="font-mono font-medium text-[var(--text-bright)]">
+                  {formatMemoryMb(bunSeyfertAotParity.steadyMedian.pss)}
+                </span>{" "}
+                ({formatMemoryMb(AOT_PARITY_DELTA_VS_NODE_MB)} below Node 22, {AOT_PARITY_VS_DISCORD}× lighter than
+                discord.js, {bunSeyfertAotParity.bootPeak.cpu.toFixed(1)}% boot CPU).
+              </p>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={inspectBunAot}
+                aria-pressed={runtime === "bun"}
+                className={cn(
+                  "min-h-8 rounded-md border px-3 py-1 font-mono text-[10px] tracking-[0.14em] uppercase transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-purple)]",
+                  runtime === "bun"
+                    ? "border-[var(--brand-purple)]/60 bg-[var(--brand-purple)]/15 text-[var(--text-bright)]"
+                    : "border-white/15 bg-[var(--space-deep)]/70 text-[var(--text-bright)] hover:border-[var(--brand-purple)]/60 hover:bg-[var(--brand-purple)]/10",
+                )}
+              >
+                {runtime === "bun" ? "Viewing Bun AOT" : "Compare in Bun chart"}
+              </button>
+              <Link
+                href="/docs/recipes/bun-compile"
+                className="flex min-h-8 items-center font-mono text-[10px] tracking-[0.16em] text-[var(--text-dim)] uppercase transition-colors hover:text-[var(--text-bright)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand-indigo)]"
+              >
+                STANDALONE BUN GUIDE ↗
+              </Link>
+            </div>
+          </div>
+        </section>
+
         <section className="relative mt-6 overflow-hidden rounded-xl border border-white/10 bg-[var(--space-deep)]/80 backdrop-blur-sm">
           <div className="flex flex-col gap-3.5 border-b border-white/10 px-4 py-4 sm:px-6">
             <div className="min-w-0">
@@ -453,19 +561,32 @@ export default function Page() {
                   onClick={toggleZoomWithoutDiscord}
                   className="min-h-8 rounded-md border border-white/10 bg-[var(--space-void)]/60 px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] text-[var(--brand-indigo)] uppercase transition-colors hover:border-[var(--brand-indigo)]/50 hover:bg-[var(--brand-indigo)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-indigo)]"
                 >
-                  {isZoomedWithoutDiscord ? "Show all 5" : "Hide discord.js to zoom"}
+                  {isZoomedWithoutDiscord ? `Show all ${availableLibraries.length}` : "Hide discord.js to zoom"}
                 </button>
               )}
             </div>
 
+            {loadedRuntime === "bun" && metric === "lagP99" && (
+              <p className="mt-1.5 font-mono text-[10px] text-[var(--text-dim)]">
+                * Bun 1.5.0&apos;s monitorEventLoopDelay(&#123; resolution: 10 &#125;) adds a +10 ms idle floor on both
+                JIT (10.80 ms) and AOT (10.80–10.81 ms) vs Bun 1.4.5 (0.81–0.82 ms).
+              </p>
+            )}
+
             <div
-              className="mt-2.5 grid grid-cols-2 divide-x divide-y divide-white/8 overflow-hidden rounded-lg border border-white/10 sm:grid-cols-5 sm:divide-y-0"
+              className={cn(
+                "mt-2.5 grid grid-cols-2 divide-x divide-y divide-white/8 overflow-hidden rounded-lg border border-white/10",
+                availableLibraries.length === 6
+                  ? "sm:grid-cols-3 lg:grid-cols-6 lg:divide-y-0"
+                  : "sm:grid-cols-5 sm:divide-y-0",
+              )}
               aria-label="Libraries in the chart"
             >
               {medians.map(({ key, value, bootPeak, ratio }) => {
-                const active = selectedLibraries.includes(key);
-                const onlyRemaining = active && selectedLibraries.length === 1;
+                const active = activeSelectedLibraries.includes(key);
+                const onlyRemaining = active && activeSelectedLibraries.length === 1;
                 const isSeyfert = key === "seyfert";
+                const isSeyfertAot = key === "seyfert_aot";
                 const showBootSubline = metric === "cpu" || metric === "lagP99";
                 const subline = libraryCardSubline({
                   key,
@@ -474,6 +595,7 @@ export default function Page() {
                   metric,
                   profile: loadedProfile,
                 });
+                const valueSuffix = isSeyfertAot && metric === "lagP99" ? "*" : "";
                 return (
                   <button
                     key={key}
@@ -487,10 +609,13 @@ export default function Page() {
                     onFocus={() => active && setFocusKey(key)}
                     onBlur={() => setFocusKey(null)}
                     className={cn(
-                      "flex flex-col items-start gap-1 px-3 py-2.5 text-left transition-[opacity,background-color] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand-indigo)] first:col-span-2 sm:first:col-span-1",
-                      isSeyfert
-                        ? "bg-[var(--brand-indigo)]/[0.08] hover:bg-[var(--brand-indigo)]/[0.12]"
-                        : "bg-[var(--space-void)]/40 hover:bg-white/[0.04]",
+                      "flex flex-col items-start gap-1 px-3 py-2.5 text-left transition-[opacity,background-color] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand-indigo)]",
+                      availableLibraries.length === 5 && "first:col-span-2 sm:first:col-span-1",
+                      isSeyfertAot
+                        ? "bg-[var(--brand-purple)]/[0.09] hover:bg-[var(--brand-purple)]/[0.14]"
+                        : isSeyfert
+                          ? "bg-[var(--brand-indigo)]/[0.08] hover:bg-[var(--brand-indigo)]/[0.12]"
+                          : "bg-[var(--space-void)]/40 hover:bg-white/[0.04]",
                       !active && "opacity-40",
                       onlyRemaining && "cursor-default",
                     )}
@@ -505,6 +630,7 @@ export default function Page() {
                     </span>
                     <span className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-[var(--text-bright)]">
                       {formatMetricValue(value, activeMetric.unit)}
+                      {valueSuffix}
                     </span>
                     <span className="font-mono text-[10px] text-[var(--text-dim)]">{subline}</span>
                   </button>
@@ -563,11 +689,14 @@ export default function Page() {
                   <tbody>
                     {tableRows.map(({ key, ds }) => {
                       const isSeyfert = key === "seyfert";
+                      const isSeyfertAot = key === "seyfert_aot";
+                      const lagSuffix = isSeyfertAot ? "*" : "";
                       return (
                         <tr
                           key={key}
                           className={cn(
                             "border-b border-white/8 transition-colors hover:bg-white/[0.02]",
+                            isSeyfertAot && "bg-[var(--brand-purple)]/[0.06]",
                             isSeyfert && "bg-[var(--brand-indigo)]/[0.05]",
                           )}
                         >
@@ -581,7 +710,11 @@ export default function Page() {
                               <span
                                 className={cn(
                                   "font-medium",
-                                  isSeyfert ? "text-[var(--brand-indigo)]" : "text-[var(--text-bright)]",
+                                  isSeyfertAot
+                                    ? "text-[var(--brand-purple)]"
+                                    : isSeyfert
+                                      ? "text-[var(--brand-indigo)]"
+                                      : "text-[var(--text-bright)]",
                                 )}
                               >
                                 {ds.name}
@@ -592,7 +725,11 @@ export default function Page() {
                           <td
                             className={cn(
                               "px-3 py-3 text-right font-medium",
-                              isSeyfert ? "text-[var(--brand-indigo)]" : "text-[var(--text-bright)]",
+                              isSeyfertAot
+                                ? "text-[var(--brand-purple)]"
+                                : isSeyfert
+                                  ? "text-[var(--brand-indigo)]"
+                                  : "text-[var(--text-bright)]",
                             )}
                           >
                             {formatMemoryMb(ds.steadyMedian.pss)}
@@ -608,6 +745,7 @@ export default function Page() {
                           </td>
                           <td className="px-3 py-3 text-right text-[var(--text-dim)]">
                             {formatMetricValue(ds.steadyMedian.lagP99, "ms")}
+                            {lagSuffix}
                           </td>
                           <td className="px-3 py-3 text-right text-[var(--text-dim)]">
                             {formatMemoryMb(ds.bootPeak.pss)}
@@ -617,6 +755,7 @@ export default function Page() {
                           </td>
                           <td className="py-3 pl-3 text-right text-[var(--text-dim)]">
                             {formatMetricValue(ds.bootPeak.lagP99, "ms")}
+                            {lagSuffix}
                           </td>
                         </tr>
                       );
