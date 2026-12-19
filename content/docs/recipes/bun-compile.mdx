@@ -1,0 +1,239 @@
+---
+title: Standalone Bun Executables
+description: Compile a Seyfert bot, its config, and its handlers into a single Bun executable without a custom build script.
+---
+import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
+import { Files, File, Folder } from '@/components/ui/fileTree.tsx';
+
+`bun seyfert compile` reads `locations` from your `seyfert.config.*` file so Bun can bundle your commands, components, events, and language files alongside the config. You can keep `new Client()` and let Seyfert generate the imports.
+
+<Callout type="warn" title="Development build">
+Seyfert 6.2.0 doesn't include the Bun CLI. Run `bun add seyfert@dev` to install the development build before following this guide.
+</Callout>
+
+## Quick start
+
+With Bun 1.5+, compile from your project root. The example below only needs `BOT_TOKEN` in the environment when you run `./bot`.
+
+```bash copy
+bun seyfert compile ./src/index.ts --outfile bot
+./bot
+```
+
+This project includes a nested subcommand, an event, and a language file.
+
+<Files>
+  <Folder name="src" defaultOpen>
+    <Folder name="commands" defaultOpen comment="bundled from locations.commands">
+      <Folder name="admin" defaultOpen>
+        <File name="index.ts" comment="@AutoLoad() parent" />
+        <Folder name="members" defaultOpen>
+          <File name="kick.ts" comment="nested SubCommand" />
+        </Folder>
+      </Folder>
+    </Folder>
+    <Folder name="events" comment="bundled from locations.events">
+      <File name="ready.ts" />
+    </Folder>
+    <Folder name="langs" comment="bundled from locations.langs (.ts, .js, .json)">
+      <File name="en.json" />
+    </Folder>
+    <File name="index.ts" />
+  </Folder>
+  <File name="seyfert.config.ts" comment="runs at build time and startup" />
+  <File name="package.json" />
+</Files>
+
+Set `locations.base` to `'src'` so Seyfert reads the TypeScript sources directly. If you followed [Configuring Seyfert](/docs/learn/getting-started/setup-project), you can keep your existing `seyfert.config.mjs` and update its `locations`.
+
+<Tabs items={['seyfert.config.ts', 'src/index.ts']}>
+  <Tab value="seyfert.config.ts">
+```ts title="seyfert.config.ts" copy
+import { config } from 'seyfert';
+
+export default config.bot({
+    token: process.env.BOT_TOKEN ?? '',
+    intents: ['Guilds'],
+    locations: {
+        base: 'src',
+        commands: 'commands',
+        events: 'events',
+        langs: 'langs',
+    },
+});
+```
+  </Tab>
+  <Tab value="src/index.ts">
+```ts title="src/index.ts" copy
+import { Client } from 'seyfert';
+
+const client = new Client();
+
+await client.start();
+```
+  </Tab>
+</Tabs>
+
+- **Default entry point.** Set `"module": "./src/index.ts"` in `package.json` to run `bun seyfert compile --outfile bot`. Bun also checks `bin`, `main`, and root-level index files.
+- **Optional shortcut.** Add `"compile": "seyfert compile"` under `scripts` in `package.json` to run `bun compile ./src/index.ts --outfile bot`. Without that script, `bun compile` invokes Bun directly and skips Seyfert's handler discovery.
+
+## Bun versions and compilation modes
+
+Seyfert forwards compiler flags to Bun. Bun 1.5 uses experimental ahead-of-time (AOT) compilation by default. On Bun 1.4, specify the entry point explicitly.
+
+| Bun version | Mode | Command |
+| --- | --- | --- |
+| 1.5+ | Experimental AOT (default) | `bun seyfert compile ./src/index.ts --outfile bot` |
+| 1.5+ | Regular executable | `bun seyfert compile ./src/index.ts --no-aot --outfile bot` |
+| 1.4 | Regular executable | `bun seyfert build --compile ./src/index.ts --outfile bot` |
+
+## How bundling works
+
+```mermaid
+flowchart TD
+    accTitle: Seyfert standalone Bun build and startup flow
+    accDescr: Seyfert scans the configured directories and generates lazy imports for Bun to bundle. At startup, the executable reads the environment and loads the bundled handlers without scanning the filesystem.
+
+    subgraph Build["Build time (bun seyfert compile)"]
+        cfg["seyfert.config.*"] --> scan["Scan locations.*"]
+        scan --> gen["Generate lazy imports"]
+        gen --> bun["Compile with Bun"]
+    end
+
+    bun -->|Standalone executable| rc
+
+    subgraph Runtime["Startup (./bot)"]
+        rc["Read runtime environment in the bundled config"]
+        rc --> load["Import bundled handlers<br/>langs → commands → components → events"]
+    end
+```
+
+The Seyfert CLI writes a temporary module with lazy imports for the supported files in each configured directory. Once Bun bundles the files into the executable, the CLI deletes the temporary module.
+
+| Files | When Seyfert loads them |
+| --- | --- |
+| `.ts` and `.js` | By default for commands, components, events, and languages |
+| `.json` | By default for languages |
+| `.mts`, `.cts`, `.mjs`, `.cjs`, `.tsx`, `.jsx` | When your handler's `filter` accepts them |
+
+Seyfert excludes declaration files (`.d.ts`, `.d.mts`, and `.d.cts`) from the bundle. Handler filters run at startup, so even files your filter skips must compile successfully.
+
+To load `.mts` commands alongside the defaults, set the filter before `client.start()`.
+
+```ts copy
+const defaultFilter = client.commands.filter;
+client.commands.filter = path => defaultFilter(path) || path.endsWith('.mts');
+```
+
+## Runtime configuration and `.env`
+
+Seyfert runs your config twice. At build time it uses `locations` to find handlers. At startup it reads settings such as `token`, `intents`, `port`, and `debug`. Keep `locations` the same in both environments.
+
+Read secrets from the runtime environment with `token: process.env.BOT_TOKEN ?? ''`. The empty fallback lets the build run without a token. Avoid hardcoding secrets or embedding them in the executable at build time.
+
+### Loading `.env` in an AOT executable
+
+Regular Bun executables load `.env` from the working directory automatically. To enable the same behavior for AOT, pass `--compile-autoload-dotenv` when you compile.
+
+```bash copy
+bun seyfert compile ./src/index.ts --compile-autoload-dotenv --outfile bot
+```
+
+<Callout type="note" title="Missing token at startup">
+If you see `INVALID_TOKEN`, check that the process running the bot has access to `BOT_TOKEN`. If you use `.env`, launch the bot from the directory containing that file and check that you enabled `.env` loading for AOT.
+</Callout>
+
+## When startup stalls with top-level `await`
+
+If a bundled handler imports the entry point, even indirectly, `await client.start()` can stall. The entry point waits for Seyfert to load the handler, and the handler waits for the entry point to finish evaluating. Calling `await main()` at the top level leaves the same cycle in place.
+
+After three seconds, Seyfert logs a warning listing the pending imports and keeps waiting. A slow import can also trigger this warning. If an import fails, Seyfert logs its path and rethrows the original error.
+
+Use `ctx.client` in commands and components or the `client` argument in events. If several modules need to import the client, create it in a separate file so you can keep top-level `await` in the entry point.
+
+```ts title="src/client.ts" copy
+import { Client } from 'seyfert';
+
+export const client = new Client();
+```
+
+```ts title="src/index.ts" copy
+import { client } from './client';
+
+await client.start();
+```
+
+An event in `src/events/ready.ts` can now import `client` from `../client`.
+
+## Nested `@AutoLoad()` and reload limits
+
+In the [quick start](#quick-start), `@AutoLoad()` on `admin/index.ts` finds `admin/members/kick.ts` because Seyfert preserves the directory structure in the bundle. Commands in a sibling folder such as `administrator/` stay separate.
+
+Rebuild the executable after editing a bundled handler. For [Hot Reload](/docs/recipes/hot-reload) during development, run the bot from source.
+
+| Reload call on bundled handlers | Result |
+| --- | --- |
+| `reload(...)` on a single handler, `events.reloadAll()` or `langs.reloadAll()` | Throws `RELOAD_NOT_SUPPORTED` |
+| `reloadAll()` or `reloadFiles()` on commands or components | Throws `RELOAD_FAILED` with `RELOAD_NOT_SUPPORTED` in `error.cause` |
+| `reloadFiles(false)` on commands or components | Returns a report with each error in `failed` |
+
+## Custom build scripts and `getRC`
+
+### Using `seyfertBuildPlugin()` with `Bun.build` or esbuild
+
+Add `seyfertBuildPlugin()` to your bundler's `plugins` array. The plugin needs to bundle `seyfert`, so leave it out of `external`.
+
+```ts title="build.ts" copy
+import { seyfertBuildPlugin } from 'seyfert';
+
+await Bun.build({
+    entrypoints: ['./src/index.ts'],
+    compile: { outfile: './bot' },
+    plugins: [seyfertBuildPlugin()],
+});
+```
+
+### Custom `getRC` with `client.options.modules`
+
+When `getRC` returns a config, the client skips both `seyfert.config.*` and the imports generated from it, even if you compiled with the Seyfert CLI or plugin. Pass lazy imports through `modules` for each handler type you want to bundle. For any type you omit, the client looks for files on disk if `locations` specifies a directory.
+
+This example uses `import.meta.glob()`, which requires **Bun 1.5+**. The Seyfert CLI needs a config file at build time. If you don't have one, run `bun compile --no-script ./src/index.ts --outfile bot`. The `--no-script` flag bypasses any `compile` script in `package.json`.
+
+```ts title="src/index.ts" copy
+import { Client } from 'seyfert';
+
+const client = new Client({
+    getRC: () => ({
+        token: process.env.BOT_TOKEN ?? '',
+        intents: ['Guilds'],
+        locations: { base: 'src' },
+    }),
+    modules: {
+        commands: import.meta.glob('./commands/**/*.ts'),
+        components: import.meta.glob('./components/**/*.ts'),
+        events: import.meta.glob('./events/**/*.ts'),
+        langs: import.meta.glob('./langs/**/*.{ts,json}'),
+    },
+});
+
+await client.start();
+```
+
+On Bun 1.4 or with esbuild, list the lazy imports explicitly. For a bot with one command, define `handlers` before creating the client and pass `modules: handlers` in the example above.
+
+```ts copy
+const handlers = {
+    commands: {
+        './commands/ping.ts': () => import('./commands/ping'),
+    },
+};
+```
+
+### How the client chooses handlers
+
+`Client`, `HttpClient`, and `WorkerClient` use the first available source for each handler type.
+
+1. A directory passed to `start()` or a loader such as `loadCommands(dir)`.
+2. The matching entry in `client.options.modules`. An empty map such as `modules: { events: {} }` skips event files entirely.
+3. Imports generated by the Seyfert CLI or `seyfertBuildPlugin()`, available only when the client loads the bundled config.
+4. The directory in the active config's `locations`.

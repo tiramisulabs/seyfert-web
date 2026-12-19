@@ -15,6 +15,7 @@
         "music",
         "monetization",
         "cloudflare-workers",
-        "using-docker"
+        "using-docker",
+        "bun-compile"
     ]
 }
