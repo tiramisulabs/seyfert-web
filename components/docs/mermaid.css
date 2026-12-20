@@ -1,0 +1,143 @@
+/* Docs diagrams. Mermaid scopes its own rules under `#<svg id>`, so overrides
+   that compete with them (stroke, color) use !important; everything else uses
+   properties Mermaid never sets. */
+
+.seyfert-diagram svg {
+  display: block;
+  margin-inline: auto;
+  height: auto;
+  overflow: visible;
+}
+
+.seyfert-diagram[data-expanded] .seyfert-diagram__canvas svg {
+  width: 100%;
+  max-width: min(100%, 1400px) !important;
+  max-height: calc(100vh - 9rem);
+}
+
+/* Instrument-panel backdrop: a faint dot grid behind the plot. */
+.seyfert-diagram__stage {
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--color-fd-foreground) 9%, transparent) 1px,
+    transparent 1.2px
+  );
+  background-size: 18px 18px;
+  background-position: center;
+}
+
+/* Shapes: softer corners, hairline strokes. */
+.seyfert-diagram :is(g.node, g.cluster) rect,
+.seyfert-diagram rect.actor,
+.seyfert-diagram rect.note {
+  rx: 8px;
+  ry: 8px;
+}
+
+.seyfert-diagram g.cluster rect {
+  rx: 12px;
+  ry: 12px;
+  stroke-dasharray: 3 4;
+}
+
+/* Labels are measured by Mermaid before these apply, so they may only get
+   narrower: no uppercase, wider fonts or added tracking. */
+.seyfert-diagram .cluster-label :is(span, p) {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.seyfert-diagram .edgeLabel :is(span, p) {
+  font-size: 12px;
+}
+
+/* Hover/focus tracing on flowcharts. */
+.seyfert-diagram g.node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 200ms ease, filter 200ms ease;
+}
+
+.seyfert-diagram :is(.flowchart-link, g.edgeLabel, g.cluster) {
+  transition: opacity 200ms ease;
+}
+
+.seyfert-diagram svg[data-tracing] :is(g.node, .flowchart-link, g.edgeLabel):not(.is-lit) {
+  opacity: 0.22;
+}
+
+.seyfert-diagram svg[data-tracing] g.cluster {
+  opacity: 0.55;
+}
+
+.seyfert-diagram g.node.is-lit :is(rect, polygon, circle, path, ellipse) {
+  stroke: var(--color-fd-primary) !important;
+}
+
+.seyfert-diagram g.node.is-source {
+  filter: drop-shadow(0 0 10px color-mix(in oklab, var(--color-fd-primary) 55%, transparent));
+}
+
+.seyfert-diagram g.node:focus-visible :is(rect, polygon, circle, path, ellipse) {
+  stroke-width: 2px !important;
+}
+
+.seyfert-diagram .flowchart-link.is-lit {
+  stroke: var(--color-fd-primary) !important;
+  stroke-width: 2px !important;
+  stroke-dasharray: 6 5;
+  animation: seyfert-diagram-flow 650ms linear infinite;
+}
+
+@keyframes seyfert-diagram-flow {
+  from {
+    stroke-dashoffset: 11;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Entrance: elements rise in once the figure enters the viewport. */
+.seyfert-diagram[data-mermaid-diagram='rendered']:not([data-revealed])
+  :is(g.node, g.cluster, .flowchart-link, g.edgeLabel, g.actor, rect.actor, text.actor, line, path.messageLine0, path.messageLine1) {
+  opacity: 0;
+}
+
+.seyfert-diagram[data-revealed] :is(g.node, g.cluster, g.actor, rect.actor) {
+  animation: seyfert-diagram-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+.seyfert-diagram[data-revealed] :is(.flowchart-link:not(.is-lit), g.edgeLabel, line, path.messageLine0, path.messageLine1) {
+  animation: seyfert-diagram-fade 600ms ease both;
+  animation-delay: 260ms;
+}
+
+@keyframes seyfert-diagram-rise {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+@keyframes seyfert-diagram-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seyfert-diagram *,
+  .seyfert-diagram__canvas {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .seyfert-diagram[data-mermaid-diagram='rendered'] :is(g.node, g.cluster, .flowchart-link, g.edgeLabel, g.actor, rect.actor, text.actor, line, path.messageLine0, path.messageLine1) {
+    opacity: 1;
+  }
+
+  .seyfert-diagram svg[data-tracing] :is(g.node, .flowchart-link, g.edgeLabel):not(.is-lit) {
+    opacity: 0.22;
+  }
+}

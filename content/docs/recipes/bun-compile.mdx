@@ -90,18 +90,22 @@ flowchart TD
     accTitle: Seyfert standalone Bun build and startup flow
     accDescr: Seyfert scans the configured directories and generates lazy imports for Bun to bundle. At startup, the executable reads the environment and loads the bundled handlers without scanning the filesystem.
 
-    subgraph Build["Build time (bun seyfert compile)"]
+    subgraph Build["Build: bun seyfert compile"]
+        direction TB
         cfg["seyfert.config.*"] --> scan["Scan locations.*"]
         scan --> gen["Generate lazy imports"]
         gen --> bun["Compile with Bun"]
     end
 
-    bun -->|Standalone executable| rc
+    bun --> exe(["./bot<br/>standalone executable"])
 
-    subgraph Runtime["Startup (./bot)"]
-        rc["Read runtime environment in the bundled config"]
+    subgraph Runtime["Startup: ./bot"]
+        direction TB
+        rc["Run bundled config<br/>with the runtime environment"]
         rc --> load["Import bundled handlers<br/>langs → commands → components → events"]
     end
+
+    exe --> rc
 ```
 
 The Seyfert CLI writes a temporary module with lazy imports for the supported files in each configured directory. Once Bun bundles the files into the executable, the CLI deletes the temporary module.
