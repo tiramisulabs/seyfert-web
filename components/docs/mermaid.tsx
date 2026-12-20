@@ -198,11 +198,14 @@ function bindTracing(svg: SVGSVGElement) {
 
 function ToolButton({
   label,
+  hint,
   onClick,
   children,
   disabled,
 }: {
   label: string;
+  /** Shortcut shown in the tooltip only, e.g. "Ctrl/⌘ + scroll". */
+  hint?: string;
   onClick: () => void;
   children: ReactNode;
   disabled?: boolean;
@@ -211,7 +214,7 @@ function ToolButton({
     <button
       type="button"
       aria-label={label}
-      title={label}
+      title={hint ? `${label} (${hint})` : label}
       disabled={disabled}
       onClick={onClick}
       className="inline-flex size-7 items-center justify-center rounded-md text-fd-muted-foreground transition-colors duration-200 hover:bg-fd-accent hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-fd-primary disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-3.5"
@@ -403,6 +406,7 @@ export function Mermaid({ chart }: { chart: string }) {
   }
 
   const changed = view.scale !== 1 || view.x !== 0 || view.y !== 0;
+  const zoomHint = expanded ? 'scroll' : 'Ctrl/⌘ + scroll';
 
   return (
     <>
@@ -435,23 +439,23 @@ export function Mermaid({ chart }: { chart: string }) {
           </span>
           {meta.title && <span className="truncate normal-case tracking-[0.04em]">{meta.title}</span>}
           <span className="ms-auto flex shrink-0 items-center gap-0.5">
-            <ToolButton label="Zoom out" onClick={() => zoomBy(1 / 1.25)} disabled={view.scale <= MIN_SCALE}>
+            <ToolButton label="Zoom out" hint={zoomHint} onClick={() => zoomBy(1 / 1.25)} disabled={view.scale <= MIN_SCALE}>
               <Minus />
             </ToolButton>
             <span aria-live="polite" className="w-10 text-center tabular-nums tracking-normal">
               {Math.round(view.scale * 100)}%
             </span>
-            <ToolButton label="Zoom in" onClick={() => zoomBy(1.25)} disabled={view.scale >= MAX_SCALE}>
+            <ToolButton label="Zoom in" hint={zoomHint} onClick={() => zoomBy(1.25)} disabled={view.scale >= MAX_SCALE}>
               <Plus />
             </ToolButton>
-            <ToolButton label="Reset view" onClick={() => setView(RESET_VIEW)} disabled={!changed}>
+            <ToolButton label="Reset view" hint="double-click" onClick={() => setView(RESET_VIEW)} disabled={!changed}>
               <RotateCcw />
             </ToolButton>
             <span aria-hidden className="mx-1 h-4 w-px bg-fd-border" />
             <ToolButton label={copied ? 'Copied' : 'Copy diagram source'} onClick={copySource}>
               {copied ? <Check className="text-fd-primary" /> : <Copy />}
             </ToolButton>
-            <ToolButton label={expanded ? 'Exit full screen' : 'Full screen'} onClick={toggleExpanded}>
+            <ToolButton label={expanded ? 'Exit full screen' : 'Full screen'} hint={expanded ? 'Esc' : undefined} onClick={toggleExpanded}>
               {expanded ? <Minimize2 /> : <Maximize2 />}
             </ToolButton>
           </span>
@@ -484,17 +488,6 @@ export function Mermaid({ chart }: { chart: string }) {
           />
         </div>
 
-        {meta.traceable && (
-          <p
-            className={cn(
-              GeistMono.className,
-              'hidden border-t border-fd-border px-3 py-2 text-[10.5px] tracking-[0.04em] text-fd-muted-foreground/80 sm:block',
-            )}
-          >
-            {'// hover or focus a node to trace its connections'}
-            {expanded ? ' · scroll to zoom · drag to pan · esc to close' : ' · ctrl + scroll to zoom'}
-          </p>
-        )}
       </figure>
     </>
   );
