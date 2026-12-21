@@ -1,0 +1,90 @@
+---
+title: "Seyfert v6.2.1: Standalone Bun AOT Executables and Empty Overwrite Eviction"
+description: "First-class Bun 1.5 AOT compilation with automatic handler bundling via bun seyfert compile, 288-shard AOT benchmark results, and a cache fix recovering 1.64–1.84 GB of parity memory."
+date: 2026-12-19
+---
+
+**Seyfert v6.2.1** adds first-class support for compiling bots into standalone Bun executables—including Bun 1.5's ahead-of-time (AOT) compiler—without writing custom build scripts, and fixes an empty `permission_overwrites` cache regression from `6.2.0` that added 1.64–1.84 GB of RAM on 288-shard parity workloads. This is a drop-in upgrade from `6.2.0` with no breaking changes.
+
+---
+
+## Standalone Bun Executables and AOT Compilation
+
+`bun compile` can only bundle modules it can statically see at build time. Because Seyfert normally discovers commands, components, events, and language files from disk at startup, compiling a Seyfert bot previously left those handlers out of the executable unless you wired up manual imports.
+
+In `6.2.1` ([tiramisulabs/seyfert#501](https://github.com/tiramisulabs/seyfert/pull/501)), Seyfert ships a `seyfert` CLI wrapper that reads `locations` from your `seyfert.config.*`, generates lazy imports for your handlers at build time, and forwards all remaining flags straight to Bun:
+
+```bash
+bun seyfert compile ./src/index.ts --outfile bot
+./bot
+```
+
+You keep `new Client()` and your existing `seyfert.config.*`. Seyfert evaluates the config twice: once at build time to scan `locations`, and again at startup inside the compiled binary so secrets like `process.env.BOT_TOKEN` stay in the runtime environment rather than getting baked into the executable.
+
+| Bun version | Mode | Command |
+| --- | --- | --- |
+| 1.5+ | Experimental AOT (default) | `bun seyfert compile ./src/index.ts --outfile bot` |
+| 1.5+ | Experimental AOT with runtime `.env` | `bun seyfert compile ./src/index.ts --compile-autoload-dotenv --outfile bot` |
+| 1.5+ | Regular executable | `bun seyfert compile ./src/index.ts --no-aot --outfile bot` |
+| 1.4 | Regular executable | `bun seyfert build --compile ./src/index.ts --outfile bot` |
+
+The existing loaders still handle handler filters, plugin transforms, localization, and nested `@AutoLoad()` subcommands inside the bundle:
+
+- **Custom build pipelines (`seyfertBuildPlugin()`)**: if you already compile with `Bun.build` or `esbuild`, pass `seyfertBuildPlugin()` in `plugins` (leaving `seyfert` bundled, not external).
+- **Custom `getRC` (`client.options.modules`)**: clients that bypass `seyfert.config.*` with a custom `getRC` can pass lazy module maps via `modules`—directly compatible with Bun 1.5's `import.meta.glob()` or explicit import records.
+- **Bundled startup and reload behavior**: if a bundled handler imports an entry point that uses top-level `await client.start()`, Seyfert logs the pending imports after 3 seconds so circular startup stalls are obvious. Reloading bundled handlers throws `RELOAD_NOT_SUPPORTED`; rebuild the binary after handler edits.
+
+See the [Standalone Bun Executables recipe](/docs/recipes/bun-compile) for full setup, `.env` handling, and `esbuild`/`Bun.build` examples.
+
+---
+
+## 288-Shard Bun 1.5 AOT Benchmark Results
+
+On the 14-minute 288-shard replay (`36` workers × `8` shards, `281,374` guilds, `349,040` events, 0 crashes, base-2 steady medians), compiling Seyfert `6.2.1` with Bun 1.5 AOT cuts both physical memory and startup CPU across both cache profiles:
+
+| Profile & Runtime | Steady PSS | Steady RSS | Steady Heap | Boot Peak CPU |
+| --- | ---: | ---: | ---: | ---: |
+| **Minimal** · Node.js 22.23.5 | 2.05 GB | 3.86 GB | 997 MB | 95.8% |
+| **Minimal** · Bun 1.4.5 | 1.84 GB | 3.31 GB | 737 MB | 69.9% |
+| **Minimal** · Bun 1.5.0 JIT | 1.77 GB | 2.98 GB | 744 MB | 61.8% |
+| **Minimal** · **Bun 1.5.0 AOT (`6.2.1`)** | **1.20 GB** | **2.30 GB** | **575 MB** | **46.2%** |
+| **Same Cache** · Node.js 22.23.5 (`6.2.1`) | 14.53 GB | 16.33 GB | 13.24 GB | 223.5% |
+| **Same Cache** · Bun 1.4.5 (`6.2.1`) | 15.43 GB | 16.88 GB | 11.67 GB | 155.3% |
+| **Same Cache** · **Bun 1.5.0 AOT (`6.2.1`)** | **13.30 GB** | **14.39 GB** | **10.34 GB** | **105.0%** |
+
+- **Minimal cache (guilds only)**: steady PSS drops **34.6%** vs Bun 1.4.5 (`1.84 → 1.20 GB`) and **31.9%** vs Bun 1.5 JIT (`1.77 → 1.20 GB`), confirming the gain comes from AOT rather than the runtime bump alone, while cutting boot CPU by **33.9%** (`69.9% → 46.2%`).
+- **Same Cache parity (`guilds + channels + roles + overwrites`, ~21M entities)**: Bun 1.5 AOT finishes at **13.30 GB** PSS—**13.8%** lower than Bun 1.4.5 (`15.43 GB`) and **8.5%** lower than Node.js 22 (`14.53 GB`)—with boot CPU down **32.4%** vs Bun 1.4.5 and **53.0%** vs Node.js 22 (`223.5% → 105.0%`).
+
+Interactive charts and full methodology are live on the [benchmark page](/benchmark).
+
+---
+
+## Empty Channel Overwrites Cache Fix
+
+While re-running the 288-shard Same Cache parity benchmark for `6.2.1`, we caught a memory regression introduced in `6.2.0` ([tiramisulabs/seyfert#495](https://github.com/tiramisulabs/seyfert/pull/495)): forwarding empty `permission_overwrites: []` snapshots so cleared overwrites would replace stale entries caused `Overwrites.set()`, `Guilds._write()`, and `Cache.bulkSet()`/`bulkPatch()` to persist empty `[]` arrays verbatim.
+
+On ~10.8M channels across 281,374 guilds, every channel without overwrites allocated an `overwrites` bucket entry, a guild relationship entry, and a `MemoryAdapter.reverseScope` entry (because `inferScope('guild-indexed', [])` cannot infer `guild_id` from an empty array)—adding **+1.64 GB** steady PSS on Node.js 22 (`14.57 → 16.21 GB`) and **+1.84 GB** on Bun 1.4.5 (`15.47 → 17.31 GB`).
+
+In `6.2.1` ([tiramisulabs/seyfert#503](https://github.com/tiramisulabs/seyfert/pull/503)), empty `permission_overwrites` writes evict any existing cached entry instead of caching `[]`:
+
+- `Overwrites.set()` and `patch()` remove emptied channels (preserving last-write-wins ordering in batches) and never store `[]`.
+- `Guilds._write()` skips empty overwrite lists on the direct `MemoryAdapter` fast path unless a cached entry already exists (in which case it removes it), and removes emptied channel IDs on the generic bulk path.
+- `Cache.bulkSet()` and `bulkPatch()` apply the same eviction rule across both direct and generic adapter paths.
+
+Stale overwrites on `CHANNEL_UPDATE`, `GUILD_CREATE`, and `channels.edit()` are still cleared properly, and `cache.overwrites.raw(channelId)` again returns `null`/`undefined` for channels with no overwrites—matching `6.1.0` and `channels.deleteOverwrite()`.
+
+---
+
+## Upgrading to 6.2.1
+
+```bash
+pnpm add seyfert@6.2.1
+```
+
+Or with Bun:
+
+```bash
+bun add seyfert@6.2.1
+```
+
+No code changes are required when upgrading from `6.2.0`. If you want to try standalone compilation, follow the [Standalone Bun Executables guide](/docs/recipes/bun-compile).
